@@ -1,0 +1,124 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { walletBalances, type Data } from '../engine';
+import { Money, Segmented, TopBar } from '../ui/components';
+import { IconPlus, IconChevron } from '../ui/icons';
+import { useData } from '../ui/useData';
+import { db } from '../db/db';
+import { saveSettings, takeSnapshot } from '../db/repo';
+import { fmtNum, parseAmountInput } from '../lib/money';
+import type { Currency, Scope, StructureClass, Wallet } from '../db/types';
+
+const KIND = { cash: 'Наличные', card: 'Карта', account: 'Счёт' } as const;
+export const STRUCT_LABEL: Record<StructureClass, string> = { business: 'Бизнес', savings: 'Сбережения', investments: 'Инвестиции', liquidity: 'Ликвидность (повседневные деньги)' };
+
+export default function Wallets() {
+  const d = useData();
+  const nav = useNavigate();
+  const [params] = useSearchParams();
+  const onboarding = params.get('onboarding') === '1';
+  if (!d) return null;
+  const bal = walletBalances(d.wallets, d.txs);
+  const groups: [string, Wallet[]][] = [
+    ['Личное', d.wallets.filter((w) => w.scope === 'personal' && !w.archived)],
+    ...d.businesses.map((b) => [`Бизнес · ${b.name}`, d.wallets.filter((w) => w.businessId === b.id && !w.archived)] as [string, Wallet[]]),
+    ['Скрытые', d.wallets.filter((w) => w.archived)],
+  ];
+  async function done() {
+    await saveSettings({ steps: { ...d!.settings.steps, wallets: true } });
+    await takeSnapshot();
+    nav('/');
+  }
+  return (
+    <div className="screen">
+      <TopBar title="Счета" back />
+      <main className="content">
+        {onboarding && <p className="muted" style={{ margin: 0 }}>Добавьте все места, где лежат деньги: наличные, карты, сбережения в $. Укажите сегодняшний остаток.</p>}
+        {groups.filter(([, ws]) => ws.length).map(([title, ws]) => (
+          <section key={title} className="list">
+            <div className="section-title">{title}</div>
+            {ws.map((w) => (
+              <Link key={w.id} className="row" to={`/wallets/${w.id}`}>
+                <div className="tag">{w.currency === 'USD' ? '$' : KIND[w.kind].slice(0, 2).toUpperCase()}</div>
+                <div className="main"><span className="name">{w.name}</span><span className="sub">{KIND[w.kind]} · {STRUCT_LABEL[w.structure].split(' ')[0].toLowerCase()}{w.liquid ? ' · ликвидный' : ''}</span></div>
+                <span className="amt"><Money v={bal.get(w.id!) ?? 0} cur={w.currency} /></span>
+                <IconChevron className="chev" />
+              </Link>
+            ))}
+          </section>
+        ))}
+        <Link className="dashed" to={`/wallets/new${onboarding ? '?onboarding=1' : ''}`}><IconPlus style={{ color: 'var(--accent)' }} />Добавить счёт</Link>
+      </main>
+      {onboarding && <div className="bottom-actions"><button className="btn" disabled={d.wallets.length === 0} onClick={done}>Готово</button></div>}
+    </div>
+  );
+}
+
+export function WalletForm() {
+  const d = useData();
+  const { id } = useParams();
+  if (!d) return null;
+  const existing = d.wallets.find((w) => w.id === Number(id));
+  if (id && !existing) return null;
+  return <WalletFormBody d={d} existing={existing} />;
+}
+
+function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
+  const nav = useNavigate();
+  const [name, setName] = useState(existing?.name ?? '');
+  const [kind, setKind] = useState<Wallet['kind']>(existing?.kind ?? 'cash');
+  const [currency, setCurrency] = useState<Currency>(existing?.currency ?? 'KGS');
+  const [owner, setOwner] = useState<string>(existing?.scope === 'business' ? `b${existing.businessId}` : 'personal');
+  const [structure, setStructure] = useState<StructureClass>(existing?.structure ?? 'liquidity');
+  const [liquid, setLiquid] = useState(existing?.liquid ?? true);
+  const [opening, setOpening] = useState(existing ? fmtNum(existing.opening).replace(/ /g, ' ') : '');
+  const used = existing ? d.txs.some((t) => t.walletId === existing.id || t.toWalletId === existing.id) : false;
+  const o = opening.trim() ? parseAmountInput(opening.replace('-', '')) : 0;
+  const valid = name.trim() && o != null;
+
+  async function save() {
+    if (!valid) return;
+    const scope: Scope = owner === 'personal' ? 'personal' : 'business';
+    const data = { name: name.trim(), kind, currency, scope, businessId: scope === 'business' ? Number(owner.slice(1)) : undefined, structure: scope === 'business' ? 'business' as const : structure, liquid, opening: o! };
+    if (existing) await db.wallets.update(existing.id!, data);
+    else await db.wallets.add({ ...data, createdAt: new Date().toISOString() } as Wallet);
+    await takeSnapshot();
+    nav(-1);
+  }
+  async function remove() {
+    if (!existing) return;
+    if (used) { await db.wallets.update(existing.id!, { archived: !existing.archived }); nav(-1); return; }
+    if (!confirm('Удалить счёт?')) return;
+    await db.wallets.delete(existing.id!);
+    nav(-1);
+  }
+
+  return (
+    <div className="screen">
+      <TopBar title={existing ? 'Счёт' : 'Новый счёт'} back eye={false} />
+      <main className="content">
+        <label className="field"><span>Название</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Наличные" /></label>
+        <Segmented<Wallet['kind']> value={kind} onChange={setKind} label="Вид" options={[{ value: 'cash', label: 'Наличные' }, { value: 'card', label: 'Карта' }, { value: 'account', label: 'Счёт' }]} />
+        <Segmented<Currency> value={currency} onChange={setCurrency} label="Валюта" options={[{ value: 'KGS', label: 'Сом' }, { value: 'USD', label: 'Доллар' }]} />
+        <label className="field"><span>Чей счёт</span>
+          <select className="input" value={owner} onChange={(e) => setOwner(e.target.value)}>
+            <option value="personal">Личный</option>
+            {d.businesses.map((b) => <option key={b.id} value={`b${b.id}`}>Бизнес · {b.name}</option>)}
+          </select>
+        </label>
+        {owner === 'personal' && (
+          <label className="field"><span>Роль в структуре капитала</span>
+            <select className="input" value={structure} onChange={(e) => setStructure(e.target.value as StructureClass)}>
+              {(['liquidity', 'savings', 'investments'] as StructureClass[]).map((k) => <option key={k} value={k}>{STRUCT_LABEL[k]}</option>)}
+            </select>
+          </label>
+        )}
+        <label className="switch"><span>Ликвидный — можно потратить сразу</span><input type="checkbox" checked={liquid} onChange={(e) => setLiquid(e.target.checked)} /></label>
+        <label className="field"><span>{existing ? 'Начальный остаток' : 'Остаток сейчас'}, {currency === 'KGS' ? 'сом' : '$'}</span><input className="input big" inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0" /></label>
+        {existing && <p className="caption">Текущий остаток = начальный + все операции по счёту.</p>}
+        {existing && <button className="btn danger small" onClick={remove}>{used ? (existing.archived ? 'Вернуть из скрытых' : 'Скрыть счёт') : 'Удалить счёт'}</button>}
+      </main>
+      <div className="bottom-actions"><button className="btn" disabled={!valid} onClick={save}>Сохранить</button></div>
+    </div>
+  );
+}

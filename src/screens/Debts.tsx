@@ -1,0 +1,164 @@
+import { useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { capital, debtLoad, debtRemaining, type Data } from '../engine';
+import { Money, Pct, ProgressBar, Segmented, TopBar, KV } from '../ui/components';
+import { IconInfo } from '../ui/icons';
+import { useData } from '../ui/useData';
+import { db } from '../db/db';
+import { lookups, txView } from '../lib/txview';
+import { fmtDayMonth, fmtDate, isoDate } from '../lib/dates';
+import { parseAmountInput, toKgs, fmtNum } from '../lib/money';
+import type { Currency, Debt } from '../db/types';
+
+type Dir = 'i_owe' | 'owed_to_me';
+
+export default function Debts() {
+  const d = useData();
+  const [dir, setDir] = useState<Dir>('i_owe');
+  const [showClosed, setShowClosed] = useState(false);
+  if (!d) return null;
+  const rate = d.settings.rate;
+  const open = (x: Dir) => d.debts.filter((v) => !v.closed && v.direction === x);
+  const list = d.debts.filter((v) => v.direction === dir && (showClosed ? v.closed : !v.closed));
+  const total = open(dir).reduce((s, v) => s + toKgs(debtRemaining(v, d.txs, rate), v.currency, rate), 0);
+  const load = debtLoad(capital(d));
+  return (
+    <div className="screen">
+      <TopBar title="Долги" back />
+      <main className="content">
+        <Segmented<Dir> value={dir} onChange={setDir} label="Направление"
+          options={[{ value: 'i_owe', label: `Я должен · ${open('i_owe').length}` }, { value: 'owed_to_me', label: `Мне должны · ${open('owed_to_me').length}` }]} />
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+          <div>
+            <div className="label">{dir === 'i_owe' ? 'Всего я должен' : 'Всего мне должны'}</div>
+            <div className="display"><Money v={total} bare /> <span className="muted" style={{ fontSize: 18 }}>сом</span></div>
+          </div>
+          {dir === 'i_owe' && <div style={{ textAlign: 'right' }}><div className="caption" style={{ fontSize: 13 }}>Нагрузка</div><div className={load != null && load > 0.3 ? 'acc' : 'pos'} style={{ fontWeight: 800, fontSize: 20 }}><Pct v={load} digits={0} /> капитала</div></div>}
+        </div>
+        {list.map((v) => {
+          const rem = debtRemaining(v, d.txs, rate);
+          const ratio = v.amount > 0 ? 1 - rem / v.amount : 0;
+          return (
+            <Link key={v.id} className="card" to={`/debts/${v.id}`}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ fontWeight: 800, fontSize: 18 }}>{v.counterparty}</div>
+                <span className="badge outline">без %</span>
+              </div>
+              <div className="caption" style={{ fontSize: 13 }}>{[v.purpose, v.dueDate ? `вернуть до ${fmtDayMonth(v.dueDate)}` : null, v.monthly ? 'платёж каждый месяц' : null].filter(Boolean).join(' · ') || 'без срока'}</div>
+              <ProgressBar ratio={ratio} />
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span className="muted">Возвращено <Pct v={ratio} digits={0} /></span>
+                <span style={{ fontWeight: 700 }}>Осталось <Money v={rem} cur={v.currency} /></span>
+              </div>
+            </Link>
+          );
+        })}
+        {list.length === 0 && <p className="muted">{showClosed ? 'Закрытых долгов нет.' : dir === 'i_owe' ? 'Вы никому не должны.' : 'Вам никто не должен.'}</p>}
+        <button className="link" style={{ fontSize: 14 }} onClick={() => setShowClosed(!showClosed)}>{showClosed ? 'Показать открытые' : 'Показать закрытые'}</button>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }} className="soft">
+          <IconInfo size={20} style={{ color: 'var(--positive)', flex: 'none', marginTop: 1 }} />
+          <span style={{ fontSize: 14 }}>Только беспроцентные долги (кард хасан). Банковские кредиты с процентами не ведутся.</span>
+        </div>
+      </main>
+      <div className="bottom-actions"><Link className="btn" to={`/debts/new?dir=${dir}`}>Добавить долг</Link></div>
+    </div>
+  );
+}
+
+export function DebtDetail() {
+  const d = useData();
+  const { id } = useParams();
+  const nav = useNavigate();
+  const debt = d?.debts.find((x) => x.id === Number(id));
+  const l = useMemo(() => (d ? lookups(d) : null), [d]);
+  if (!d || !l) return null;
+  if (!debt) return <div className="screen"><TopBar title="Долг" back /><main className="content"><p className="muted">Долг не найден.</p></main></div>;
+  const rem = debtRemaining(debt, d.txs, d.settings.rate);
+  const history = d.txs.filter((t) => t.debtId === debt.id).sort((a, b) => b.date.localeCompare(a.date));
+  const repayType = debt.direction === 'i_owe' ? 'debt_repay' : 'debt_collect';
+  return (
+    <div className="screen">
+      <TopBar title={debt.counterparty} back />
+      <main className="content">
+        <section className="card" style={{ gap: 0, paddingTop: 4, paddingBottom: 4 }}>
+          <KV k="Направление" v={debt.direction === 'i_owe' ? 'Я должен' : 'Мне должны'} />
+          <KV k="Сумма" v={<Money v={debt.amount} cur={debt.currency} />} />
+          <KV k="Осталось" v={<Money v={rem} cur={debt.currency} />} />
+          <KV k="Срок" v={debt.dueDate ? fmtDate(debt.dueDate) : 'без срока'} />
+          {debt.purpose && <KV k="За что" v={debt.purpose} />}
+          <KV k="Проценты" v={<span className="pos">нет</span>} />
+        </section>
+        <div className="section-title">История</div>
+        <div className="list">
+          {history.map((t) => { const v = txView(t, l); return (
+            <Link key={t.id} className="row" to={`/tx/${t.id}`}>
+              <div className="main"><span className="name">{v.title}</span><span className="sub">{fmtDate(t.date)}</span></div>
+              <span className="amt"><Money v={t.amount} cur={t.currency} /></span>
+            </Link>); })}
+          {history.length === 0 && <p className="muted">Движений денег по этому долгу ещё не было.</p>}
+        </div>
+        <div className="btn-row">
+          <Link className="btn ghost small" to={`/debts/${debt.id}/edit`}>Изменить</Link>
+          <button className="btn ghost small" onClick={() => db.debts.update(debt.id!, { closed: !debt.closed })}>{debt.closed ? 'Открыть снова' : 'Закрыть долг'}</button>
+        </div>
+      </main>
+      {!debt.closed && <div className="bottom-actions"><button className="btn" onClick={() => nav(`/add?type=${repayType}&debt=${debt.id}`)}>{debt.direction === 'i_owe' ? 'Внести возврат' : 'Мне вернули часть'}</button></div>}
+    </div>
+  );
+}
+
+export function DebtForm() {
+  const d = useData();
+  const { id } = useParams();
+  if (!d) return null;
+  const existing = d.debts.find((x) => x.id === Number(id));
+  if (id && !existing) return null;
+  return <DebtFormBody d={d} existing={existing} />;
+}
+
+function DebtFormBody({ existing }: { d: Data; existing?: Debt }) {
+  const nav = useNavigate();
+  const [params] = useSearchParams();
+  const [direction, setDirection] = useState<Dir>(existing?.direction ?? (params.get('dir') as Dir) ?? 'i_owe');
+  const [counterparty, setCounterparty] = useState(existing?.counterparty ?? '');
+  const [purpose, setPurpose] = useState(existing?.purpose ?? '');
+  const [amount, setAmount] = useState(existing ? fmtNum(existing.amount).replace(/ /g, ' ') : '');
+  const [currency, setCurrency] = useState<Currency>(existing?.currency ?? 'KGS');
+  const [dueDate, setDueDate] = useState(existing?.dueDate ?? '');
+  const [monthly, setMonthly] = useState(existing?.monthly ?? false);
+  const a = parseAmountInput(amount);
+  const valid = counterparty.trim() && a && a > 0;
+
+  async function save() {
+    if (!valid) return;
+    const data = { direction, counterparty: counterparty.trim(), purpose: purpose.trim() || undefined, amount: a!, currency, dueDate: dueDate || undefined, monthly };
+    if (existing) await db.debts.update(existing.id!, data);
+    else await db.debts.add({ ...data, createdAt: isoDate() } as Debt);
+    nav(-1);
+  }
+  async function remove() {
+    if (!existing || !confirm('Удалить долг и его историю из учёта?')) return;
+    await db.transactions.where('debtId').equals(existing.id!).modify({ debtId: undefined });
+    await db.debts.delete(existing.id!);
+    nav('/debts');
+  }
+
+  return (
+    <div className="screen">
+      <TopBar title={existing ? 'Изменить долг' : 'Новый долг'} back eye={false} />
+      <main className="content">
+        <Segmented<Dir> value={direction} onChange={setDirection} label="Направление" options={[{ value: 'i_owe', label: 'Я должен' }, { value: 'owed_to_me', label: 'Мне должны' }]} />
+        <label className="field"><span>{direction === 'i_owe' ? 'Кому я должен' : 'Кто мне должен'}</span><input className="input" value={counterparty} onChange={(e) => setCounterparty(e.target.value)} /></label>
+        <label className="field"><span>За что</span><input className="input" value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="необязательно" /></label>
+        <Segmented<Currency> value={currency} onChange={setCurrency} label="Валюта" options={[{ value: 'KGS', label: 'Сом' }, { value: 'USD', label: 'Доллар' }]} />
+        <label className="field"><span>Сумма долга</span><input className="input big" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" /></label>
+        <label className="field"><span>Вернуть до</span><input className="input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} style={{ colorScheme: 'dark' }} /></label>
+        <label className="switch"><span>Платёж каждый месяц</span><input type="checkbox" checked={monthly} onChange={(e) => setMonthly(e.target.checked)} /></label>
+        {!existing && <p className="caption">Долг без движения денег — например, взятый раньше. Если деньги приходят или уходят сейчас, внесите через «+ → Долг»: так изменится и счёт.</p>}
+        <p className="caption">Поля «ставка» нет: ведутся только беспроцентные долги.</p>
+        {existing && <button className="btn danger small" onClick={remove}>Удалить</button>}
+      </main>
+      <div className="bottom-actions"><button className="btn" disabled={!valid} onClick={save}>Сохранить</button></div>
+    </div>
+  );
+}

@@ -1,0 +1,193 @@
+export type Currency = 'KGS' | 'USD';
+export type Scope = 'personal' | 'business';
+export type IncomeKind = 'active' | 'business' | 'passive' | 'portfolio';
+export type StructureClass = 'business' | 'savings' | 'investments' | 'liquidity';
+
+export type TxType =
+  | 'expense'
+  | 'income'
+  | 'transfer'
+  | 'debt_take' // я взял в долг: деньги пришли, долг вырос
+  | 'debt_give' // я дал в долг: деньги ушли, требование выросло
+  | 'debt_repay' // я вернул свой долг
+  | 'debt_collect' // мне вернули
+  | 'asset_buy'
+  | 'asset_sell';
+
+export interface Wallet {
+  id?: number;
+  name: string;
+  kind: 'cash' | 'card' | 'account';
+  currency: Currency;
+  scope: Scope;
+  businessId?: number;
+  structure: StructureClass;
+  liquid: boolean;
+  opening: number; // остаток на момент создания, в минимальных единицах
+  archived?: boolean;
+  createdAt: string;
+}
+
+export interface Transaction {
+  id?: number;
+  date: string; // YYYY-MM-DD
+  createdAt: string;
+  type: TxType;
+  amount: number; // целое, минимальные единицы валюты кошелька, > 0
+  currency: Currency;
+  rate: number; // курс USD→KGS × 10 000 на дату операции
+  walletId: number;
+  toWalletId?: number;
+  toAmount?: number; // для перевода между валютами
+  categoryId?: number;
+  scope: Scope;
+  businessId?: number;
+  incomeKind?: IncomeKind;
+  debtId?: number;
+  assetId?: number;
+  note?: string;
+  source: 'manual' | 'text' | 'photo';
+  aiConfidence?: number;
+  edited?: boolean;
+  regular?: boolean;
+}
+
+export interface Category {
+  id?: number;
+  key?: string; // для встроенных: 'sadaqa' и т.д.
+  name: string;
+  kind: 'expense' | 'income';
+  scope: Scope | 'both';
+  archived?: boolean;
+}
+
+export interface Business {
+  id?: number;
+  name: string;
+  activity: string; // тип деятельности
+  description?: string;
+  startedAt: string; // YYYY-MM
+  invested: number; // вложено, минимальные единицы currency
+  currency: Currency;
+  status: 'active' | 'paused' | 'closed';
+  createdAt: string;
+}
+
+export type AssetKind = 'real_estate' | 'land' | 'gold' | 'currency' | 'equipment' | 'stake' | 'other';
+
+export interface Asset {
+  id?: number;
+  name: string;
+  kind: AssetKind;
+  value: number;
+  currency: Currency;
+  valuedAt: string; // YYYY-MM-DD
+  liquid: boolean;
+  incomeProducing: boolean;
+  structure: StructureClass;
+  scope: Scope;
+  businessId?: number;
+  sold?: boolean;
+  createdAt: string;
+}
+
+export interface Valuation {
+  id?: number;
+  assetId: number;
+  value: number;
+  date: string;
+}
+
+export interface Debt {
+  id?: number;
+  direction: 'i_owe' | 'owed_to_me';
+  counterparty: string;
+  purpose?: string;
+  amount: number; // исходная сумма
+  currency: Currency;
+  dueDate?: string;
+  monthly?: boolean; // платёж каждый месяц
+  createdAt: string;
+  closed?: boolean;
+}
+
+export interface Snapshot {
+  date: string; // YYYY-MM-DD, первичный ключ
+  capital: number; // KGS минимальные единицы
+  rate: number;
+}
+
+export interface Goal {
+  targetUsd: number; // центы
+  year: number;
+  passiveTargetUsd: number; // центы в месяц
+  savingsRateTarget: number; // 0..1
+  structure: Record<StructureClass, number>; // проценты
+  expectedRealReturn: number; // годовая, 0..1
+}
+
+export interface SadaqaPlan {
+  amount: number;
+  currency: Currency;
+  day: number; // напомнить до этого числа
+}
+
+export interface Settings {
+  rate: number; // USD→KGS × 10 000
+  inflation: number; // годовая, 0.108
+  apiKey?: string;
+  model: string;
+  onboarded: boolean;
+  steps: { goal: boolean; wallets: boolean; sadaqa: boolean; business: boolean };
+  disclaimerShown?: boolean;
+  lastAlertDate?: string;
+  lastBackupAt?: string;
+  sadaqa?: SadaqaPlan;
+}
+
+export interface ChatMessage {
+  id?: number;
+  role: 'user' | 'assistant';
+  text: string;
+  createdAt: string;
+  engineNumbers?: boolean;
+  error?: boolean;
+}
+
+export interface ReviewAction {
+  text: string;
+  done: boolean;
+}
+
+export interface Review {
+  month: string; // YYYY-MM, ключ
+  createdAt: string;
+  summary?: string;
+  actions: ReviewAction[];
+}
+
+export interface Draft {
+  type: TxType;
+  amount?: number;
+  currency?: Currency;
+  categoryId?: number;
+  scope?: Scope;
+  businessId?: number;
+  incomeKind?: IncomeKind;
+  date?: string;
+  walletId?: number;
+  note?: string;
+  counterparty?: string;
+  confidence?: number;
+}
+
+export interface QueueItem {
+  id?: number;
+  kind: 'text' | 'photo';
+  text?: string;
+  image?: string; // dataURL
+  createdAt: string;
+  status: 'waiting' | 'parsing' | 'ready' | 'error';
+  draft?: Draft;
+  error?: string;
+}
