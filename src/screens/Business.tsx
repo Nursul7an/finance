@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { businessStats, debtRemaining, flows, isPassive, monthRange, passiveStats, type Data, type PassiveStats } from '../engine';
-import { Bars, Money, MetricView, Pct, Segmented, TabBar, TopBar, KV, Hidden, useToast } from '../ui/components';
+import { Bars, Money, MetricView, Pct, Segmented, TabBar, TopBar, KV, Hidden, useToast, Missing } from '../ui/components';
 import { IconChevron, IconPlus, IconBriefcase } from '../ui/icons';
 import { useData } from '../ui/useData';
 import { abbr } from '../lib/txview';
@@ -253,6 +253,8 @@ function BizForm({ existing, onboarding, d }: { existing?: Business; onboarding:
   const inv = invested.trim() ? parseAmountInput(invested) : 0;
   const valid = name.trim() && activity.trim() && inv != null && /^\d{4}-\d{2}$/.test(startedAt)
     && (!passive || (beforeV != null && (pct == null || (pct > 0 && pct <= 100))));
+  const missing = !name.trim() ? 'Введите название' : !activity.trim() ? 'Введите вид деятельности' : inv == null || beforeV == null ? 'Сумма не распознана — пишите цифрами, например 15000'
+    : !/^\d{4}-\d{2}$/.test(startedAt) ? 'Укажите месяц' : passive && pct != null && !(pct > 0 && pct <= 100) ? 'Доля — от 1 до 100%' : null;
 
   async function save() {
     if (!valid) return;
@@ -344,7 +346,7 @@ function BizForm({ existing, onboarding, d }: { existing?: Business; onboarding:
         )}
         {existing && <button className="btn danger small" onClick={remove}>Удалить</button>}
       </main>
-      <div className="bottom-actions"><button className="btn" disabled={!valid} onClick={save}>Сохранить</button></div>
+      <div className="bottom-actions"><Missing text={missing} /><button className="btn" disabled={!valid} onClick={save}>Сохранить</button></div>
       {toast}
     </div>
   );

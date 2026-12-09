@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { capital, debtLoad, debtRemaining, type Data } from '../engine';
-import { Money, Pct, ProgressBar, Segmented, TopBar, KV } from '../ui/components';
+import { Money, Pct, ProgressBar, Segmented, TopBar, KV, Missing } from '../ui/components';
 import { IconInfo } from '../ui/icons';
 import { useData } from '../ui/useData';
 import { db } from '../db/db';
@@ -135,6 +135,7 @@ function DebtFormBody({ d, existing }: { d: Data; existing?: Debt }) {
   const [owner, setOwner] = useState(existing?.scope === 'business' ? `b${existing.businessId}` : params.get('biz') ? `b${params.get('biz')}` : 'personal');
   const a = parseAmountInput(amount);
   const valid = counterparty.trim() && a && a > 0;
+  const missing = !counterparty.trim() ? 'Укажите, кто дал или кому дали' : !amount.trim() ? 'Введите сумму' : !a ? 'Сумма не распознана — пишите цифрами, например 15000' : null;
 
   async function save() {
     if (!valid) return;
@@ -174,7 +175,7 @@ function DebtFormBody({ d, existing }: { d: Data; existing?: Debt }) {
         <p className="caption">Поля «ставка» нет: ведутся только беспроцентные долги.</p>
         {existing && <button className="btn danger small" onClick={remove}>Удалить</button>}
       </main>
-      <div className="bottom-actions"><button className="btn" disabled={!valid} onClick={save}>Сохранить</button></div>
+      <div className="bottom-actions"><Missing text={missing} /><button className="btn" disabled={!valid} onClick={save}>Сохранить</button></div>
     </div>
   );
 }

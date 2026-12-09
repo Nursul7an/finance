@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { assetValue, type Data } from '../engine';
 import { ASSET_DEFAULTS, ASSET_KIND, CAPITAL_KIND_LABEL, CAPITAL_KIND_TAG } from '../lib/capitalKinds';
-import { Money, Segmented, TopBar, KV, Sheet } from '../ui/components';
+import { Money, Missing, Segmented, TopBar, KV, Sheet } from '../ui/components';
 import { IconPlus } from '../ui/icons';
 import { useData } from '../ui/useData';
 import { db } from '../db/db';
@@ -81,6 +81,7 @@ function AssetEdit({ d, existing }: { d: Data; existing?: Asset }) {
   const [payFrom, setPayFrom] = useState<string>('');
   const v = parseAmountInput(value);
   const valid = name.trim() && v != null && v > 0;
+  const missing = !name.trim() ? 'Введите название' : !value.trim() ? 'Введите стоимость' : v == null ? 'Сумма не распознана — пишите цифрами, например 15000' : v <= 0 ? 'Стоимость должна быть больше нуля' : null;
 
   const pickKind = (k: AssetKind) => {
     setKind(k);
@@ -158,7 +159,7 @@ function AssetEdit({ d, existing }: { d: Data; existing?: Asset }) {
           </label>
         )}
       </main>
-      <div className="bottom-actions"><button className="btn" disabled={!valid} onClick={save}>Сохранить</button></div>
+      <div className="bottom-actions"><Missing text={missing} /><button className="btn" disabled={!valid} onClick={save}>Сохранить</button></div>
     </div>
   );
 }

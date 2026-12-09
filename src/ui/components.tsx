@@ -173,6 +173,12 @@ export function ProgressBar({ ratio }: { ratio: number }) {
   return <div className="bar" role="progressbar" aria-valuenow={shown ? Math.round(w) : undefined}><div style={{ width: `${w}%` }} /></div>;
 }
 
+/** Почему кнопка «Сохранить» неактивна — чтобы не было ощущения, что ничего не сохраняется */
+export function Missing({ text }: { text: string | null }) {
+  if (!text) return null;
+  return <p className="caption" role="status" style={{ textAlign: 'center', margin: 0, color: 'var(--accent)' }}>{text}</p>;
+}
+
 export function Empty({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
   return (
     <div className="card" style={{ alignItems: 'flex-start' }}>

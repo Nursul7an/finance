@@ -64,8 +64,22 @@ export function fmtDec(v: number, digits = 1): string {
 }
 
 /** Разбор пользовательского ввода «22 400,50» → 2240050 */
+/**
+ * Сумма из поля ввода. Понимает «15000», «15 000», «15,000», «15.000», «1,500,000», «15 000,50», «15,000.50», «$15000», «15000 сом».
+ * Разделитель с тремя цифрами после него — тысячи (копеек больше двух не бывает), с одной-двумя — дробная часть.
+ */
 export function parseAmountInput(s: string): number | null {
-  const clean = s.replace(/[\s ]/g, '').replace(',', '.');
+  let clean = s.replace(/[\s\u00a0\u202f'’$]/g, '').replace(/(сомов|сом|kgs|usd)$/i, '');
+  if (!clean) return null;
+  const seps = clean.match(/[.,]/g) ?? [];
+  if (seps.length) {
+    const last = Math.max(clean.lastIndexOf('.'), clean.lastIndexOf(','));
+    const tail = clean.slice(last + 1);
+    const lastIsDecimal = tail.length <= 2 && (new Set(seps).size > 1 || seps.length === 1);
+    const intPart = lastIsDecimal ? clean.slice(0, last) : clean;
+    if (/[.,]/.test(intPart) && !/^\d{1,3}([.,]\d{3})+$/.test(intPart)) return null; // тысячи — строго по три цифры
+    clean = intPart.replace(/[.,]/g, '') + (lastIsDecimal ? `.${tail}` : '');
+  }
   if (!/^\d+(\.\d{0,2})?$/.test(clean)) return null;
   return toMinor(parseFloat(clean));
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { walletBalances, type Data } from '../engine';
-import { Money, Segmented, TopBar } from '../ui/components';
+import { Money, Segmented, TopBar, Missing } from '../ui/components';
 import { IconPlus, IconChevron } from '../ui/icons';
 import { useData } from '../ui/useData';
 import { db } from '../db/db';
@@ -93,6 +93,7 @@ function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
   const used = existing ? d.txs.some((t) => t.walletId === existing.id || t.toWalletId === existing.id) : false;
   const o = opening.trim() ? parseAmountInput(opening.replace('-', '')) : 0;
   const valid = name.trim() && o != null;
+  const missing = !name.trim() ? 'Введите название счёта' : o == null ? 'Сумма не распознана — пишите цифрами, например 15000' : null;
 
   async function save() {
     if (!valid) return;
@@ -138,7 +139,7 @@ function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
         {existing && <p className="caption">Текущий остаток = начальный + все операции по счёту.</p>}
         {existing && <button className="btn danger small" onClick={remove}>{used ? (existing.archived ? 'Вернуть из скрытых' : 'Скрыть счёт') : 'Удалить счёт'}</button>}
       </main>
-      <div className="bottom-actions"><button className="btn" disabled={!valid} onClick={save}>Сохранить</button></div>
+      <div className="bottom-actions"><Missing text={missing} /><button className="btn" disabled={!valid} onClick={save}>Сохранить</button></div>
     </div>
   );
 }

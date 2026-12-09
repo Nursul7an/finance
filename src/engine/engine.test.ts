@@ -60,6 +60,10 @@ describe('деньги', () => {
     expect(parseAmountInput('22 400')).toBe(2_240_000);
     expect(parseAmountInput('10,5')).toBe(1050);
     expect(parseAmountInput('abc')).toBeNull();
+    for (const [inp, out] of [['15000', 1_500_000], ['15 000', 1_500_000], ['15,000', 1_500_000], ['15.000', 1_500_000], ['$15000', 1_500_000],
+      ['1,500,000', 150_000_000], ['1.500.000', 150_000_000], ['15 000,50', 1_500_050], ['15,000.50', 1_500_050], ['15.000,5', 1_500_050],
+      ['22400 сом', 2_240_000], ['10.5', 1050], ['0,99', 99]] as const) expect(parseAmountInput(inp)).toBe(out);
+    for (const bad of ['', '1,5,0', '12,34,567', '1.2.3', '15,0000', '-5']) expect(parseAmountInput(bad)).toBeNull();
   });
 });
 
