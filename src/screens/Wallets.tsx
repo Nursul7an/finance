@@ -48,6 +48,17 @@ export default function Wallets() {
           </section>
         ))}
         <Link className="dashed" to={`/wallets/new${onboarding ? '?onboarding=1' : ''}`}><IconPlus style={{ color: 'var(--accent)' }} />Добавить счёт</Link>
+        {onboarding && (
+          <section className="card">
+            <div style={{ fontWeight: 800 }}>Имущество</div>
+            <div className="muted" style={{ fontSize: 14 }}>Жильё, машина, земля, скот, золото тоже входят в капитал.{d.assets.length ? ` Добавлено: ${d.assets.filter((a) => !a.sold).length}.` : ''}</div>
+            <div className="btn-row">
+              <Link className="btn ghost small" to="/assets/new?kind=home">+ Жильё</Link>
+              <Link className="btn ghost small" to="/assets/new?kind=vehicle">+ Машина</Link>
+            </div>
+            <Link className="btn ghost small" to="/assets/new">+ Другое</Link>
+          </section>
+        )}
       </main>
       {onboarding && <div className="bottom-actions"><button className="btn" disabled={d.wallets.length === 0} onClick={done}>Готово</button></div>}
     </div>

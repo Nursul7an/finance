@@ -1,58 +1,54 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { Data } from '../engine';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { assetValue, type Data } from '../engine';
+import { ASSET_DEFAULTS, ASSET_KIND, CAPITAL_KIND_LABEL, CAPITAL_KIND_TAG } from '../lib/capitalKinds';
 import { Money, Segmented, TopBar, KV, Sheet } from '../ui/components';
 import { IconPlus } from '../ui/icons';
 import { useData } from '../ui/useData';
 import { db } from '../db/db';
 import { buyAsset, revalueAsset, sellAsset, takeSnapshot } from '../db/repo';
-import { convert, fmtNum, parseAmountInput, toKgs } from '../lib/money';
+import { convert, fmtDec, fmtNum, parseAmountInput, toKgs } from '../lib/money';
 import { daysBetween, fmtDate, isoDate } from '../lib/dates';
 import { STRUCT_LABEL } from './Wallets';
 import type { Asset, AssetKind, Currency, StructureClass } from '../db/types';
 
-export const ASSET_KIND: Record<AssetKind, string> = {
-  real_estate: 'Недвижимость', land: 'Земля', gold: 'Золото', currency: 'Валюта наличными', equipment: 'Оборудование', stake: 'Доля в бизнесе', other: 'Другое',
-};
-const DEFAULTS: Record<AssetKind, { liquid: boolean; structure: StructureClass; income: boolean }> = {
-  real_estate: { liquid: false, structure: 'investments', income: false },
-  land: { liquid: false, structure: 'investments', income: false },
-  gold: { liquid: true, structure: 'savings', income: false },
-  currency: { liquid: true, structure: 'liquidity', income: false },
-  equipment: { liquid: false, structure: 'business', income: true },
-  stake: { liquid: false, structure: 'investments', income: true },
-  other: { liquid: false, structure: 'investments', income: false },
-};
+export { ASSET_KIND };
 
 export default function Assets() {
   const d = useData();
+  const [params] = useSearchParams();
+  const kindFilter = params.get('kind') as AssetKind | null;
   if (!d) return null;
-  const list = d.assets.filter((a) => !a.sold);
-  const total = list.reduce((s, a) => s + toKgs(a.value, a.currency, d.settings.rate), 0);
   const today = isoDate();
+  const list = d.assets.filter((a) => !a.sold && (!kindFilter || a.kind === kindFilter));
+  const total = list.reduce((s, a) => s + toKgs(assetValue(a, today), a.currency, d.settings.rate), 0);
+  const kinds = (Object.keys(ASSET_KIND) as AssetKind[]).filter((k) => list.some((a) => a.kind === k));
   return (
     <div className="screen">
-      <TopBar title="Активы" back />
+      <TopBar title={kindFilter ? CAPITAL_KIND_LABEL[kindFilter] : 'Активы'} back />
       <main className="content">
         <div><div className="label">Всего</div><div className="display"><Money v={total} bare /> <span className="muted" style={{ fontSize: 18 }}>сом</span></div></div>
-        <div className="list">
-          {list.map((a) => {
-            const stale = daysBetween(a.valuedAt, today) > 90;
-            return (
-              <Link key={a.id} className="row" to={`/assets/${a.id}`}>
-                <div className="tag">{ASSET_KIND[a.kind].slice(0, 2).toUpperCase()}</div>
-                <div className="main"><span className="name">{a.name}</span>
-                  <span className="sub">{ASSET_KIND[a.kind]} · оценка {fmtDate(a.valuedAt)}{a.incomeProducing ? ' · приносит доход' : ''}</span></div>
-                <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-                  <span className="amt"><Money v={a.value} cur={a.currency} /></span>
-                  {stale && <span className="badge stale">переоценить</span>}
-                </span>
-              </Link>
-            );
-          })}
-          {list.length === 0 && <p className="muted">Недвижимость, золото, оборудование, доли — всё, что входит в капитал, кроме денег на счетах.</p>}
-        </div>
-        <Link className="dashed" to="/assets/new"><IconPlus style={{ color: 'var(--accent)' }} />Добавить актив</Link>
+        {kinds.map((k) => (
+          <section key={k} className="list">
+            {!kindFilter && <div className="section-title">{CAPITAL_KIND_LABEL[k]}</div>}
+            {list.filter((a) => a.kind === k).map((a) => {
+              const stale = daysBetween(a.valuedAt, today) > 90;
+              const sub = [a.personalUse ? 'для жизни' : null, a.incomeProducing ? 'приносит доход' : null, a.depreciation ? `−${fmtDec(a.depreciation * 100)}% в год` : null, `оценка ${fmtDate(a.valuedAt)}`].filter(Boolean).join(' · ');
+              return (
+                <Link key={a.id} className="row" to={`/assets/${a.id}`}>
+                  <div className="tag">{CAPITAL_KIND_TAG[a.kind]}</div>
+                  <div className="main"><span className="name">{a.name}</span><span className="sub">{sub}</span></div>
+                  <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+                    <span className="amt"><Money v={assetValue(a, today)} cur={a.currency} /></span>
+                    {stale && !a.depreciation && <span className="badge stale">переоценить</span>}
+                  </span>
+                </Link>
+              );
+            })}
+          </section>
+        ))}
+        {list.length === 0 && <p className="muted">Жильё, машина, земля, недвижимость под сдачу, скот, золото, доли — всё, что входит в капитал, кроме денег на счетах.</p>}
+        <Link className="dashed" to={`/assets/new${kindFilter ? `?kind=${kindFilter}` : ''}`}><IconPlus style={{ color: 'var(--accent)' }} />Добавить актив</Link>
       </main>
     </div>
   );
@@ -69,24 +65,39 @@ export function AssetForm() {
 
 function AssetEdit({ d, existing }: { d: Data; existing?: Asset }) {
   const nav = useNavigate();
+  const [params] = useSearchParams();
+  const startKind = existing?.kind ?? (params.get('kind') as AssetKind | null) ?? 'home';
+  const def = ASSET_DEFAULTS[startKind] ?? ASSET_DEFAULTS.other;
   const [name, setName] = useState(existing?.name ?? '');
-  const [kind, setKind] = useState<AssetKind>(existing?.kind ?? 'real_estate');
+  const [kind, setKind] = useState<AssetKind>(startKind);
   const [value, setValue] = useState(existing ? fmtNum(existing.value).replace(/ /g, ' ') : '');
   const [currency, setCurrency] = useState<Currency>(existing?.currency ?? 'USD');
-  const [liquid, setLiquid] = useState(existing?.liquid ?? DEFAULTS.real_estate.liquid);
-  const [income, setIncome] = useState(existing?.incomeProducing ?? false);
-  const [structure, setStructure] = useState<StructureClass>(existing?.structure ?? 'investments');
+  const [liquid, setLiquid] = useState(existing?.liquid ?? def.liquid);
+  const [income, setIncome] = useState(existing?.incomeProducing ?? def.income);
+  const [structure, setStructure] = useState<StructureClass>(existing?.structure ?? def.structure);
+  const [personalUse, setPersonalUse] = useState(existing?.personalUse ?? def.personalUse);
+  const [dep, setDep] = useState(fmtDec((existing ? existing.depreciation ?? 0 : def.depreciation) * 100));
   const [owner, setOwner] = useState(existing?.scope === 'business' ? `b${existing.businessId}` : 'personal');
   const [payFrom, setPayFrom] = useState<string>('');
   const v = parseAmountInput(value);
   const valid = name.trim() && v != null && v > 0;
 
-  const pickKind = (k: AssetKind) => { setKind(k); if (!existing) { setLiquid(DEFAULTS[k].liquid); setStructure(DEFAULTS[k].structure); setIncome(DEFAULTS[k].income); } };
+  const pickKind = (k: AssetKind) => {
+    setKind(k);
+    if (existing) return;
+    const x = ASSET_DEFAULTS[k];
+    setLiquid(x.liquid); setStructure(x.structure); setIncome(x.income); setPersonalUse(x.personalUse); setDep(fmtDec(x.depreciation * 100));
+  };
+  const depNum = Number(dep.replace(',', '.')) || 0;
 
   async function save() {
     if (!valid) return;
     const scope = owner === 'personal' ? 'personal' as const : 'business' as const;
-    const data = { name: name.trim(), kind, currency, liquid, incomeProducing: income, structure: scope === 'business' ? 'business' as const : structure, scope, businessId: scope === 'business' ? Number(owner.slice(1)) : undefined };
+    const data = {
+      name: name.trim(), kind, currency, liquid, incomeProducing: income, structure: scope === 'business' ? 'business' as const : structure,
+      personalUse: scope === 'personal' && personalUse, depreciation: Math.min(90, Math.max(0, depNum)) / 100,
+      scope, businessId: scope === 'business' ? Number(owner.slice(1)) : undefined,
+    };
     if (existing) {
       await db.assets.update(existing.id!, data);
       if (v !== existing.value) await revalueAsset(existing, v!);
@@ -111,7 +122,7 @@ function AssetEdit({ d, existing }: { d: Data; existing?: Asset }) {
     <div className="screen">
       <TopBar title={existing ? 'Изменить актив' : 'Новый актив'} back eye={false} />
       <main className="content">
-        <label className="field"><span>Название</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Квартира в Бишкеке" /></label>
+        <label className="field"><span>Название</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'vehicle' ? 'Toyota Camry' : kind === 'home' ? 'Квартира в Бишкеке' : 'Название'} /></label>
         <label className="field"><span>Вид</span>
           <select className="input" value={kind} onChange={(e) => pickKind(e.target.value as AssetKind)}>
             {(Object.keys(ASSET_KIND) as AssetKind[]).map((k) => <option key={k} value={k}>{ASSET_KIND[k]}</option>)}
@@ -126,6 +137,9 @@ function AssetEdit({ d, existing }: { d: Data; existing?: Asset }) {
           </select>
         </label>
         {owner === 'personal' && (
+          <label className="switch"><span>Для жизни — своё жильё, своя машина<span className="caption" style={{ display: 'block' }}>Входит в капитал, но не считается инвестицией</span></span><input type="checkbox" checked={personalUse} onChange={(e) => setPersonalUse(e.target.checked)} /></label>
+        )}
+        {owner === 'personal' && !personalUse && (
           <label className="field"><span>Роль в структуре капитала</span>
             <select className="input" value={structure} onChange={(e) => setStructure(e.target.value as StructureClass)}>
               {(['investments', 'savings', 'liquidity', 'business'] as StructureClass[]).map((k) => <option key={k} value={k}>{STRUCT_LABEL[k]}</option>)}
@@ -134,6 +148,7 @@ function AssetEdit({ d, existing }: { d: Data; existing?: Asset }) {
         )}
         <label className="switch"><span>Ликвидный (золото, валюта)</span><input type="checkbox" checked={liquid} onChange={(e) => setLiquid(e.target.checked)} /></label>
         <label className="switch"><span>Приносит доход</span><input type="checkbox" checked={income} onChange={(e) => setIncome(e.target.checked)} /></label>
+        <label className="field"><span>Дешевеет в год, % (машина ~15%, техника ~10%, 0 — не дешевеет)</span><input className="input" inputMode="decimal" value={dep} onChange={(e) => setDep(e.target.value)} /></label>
         {!existing && (
           <label className="field"><span>Куплен сейчас?</span>
             <select className="input" value={payFrom} onChange={(e) => setPayFrom(e.target.value)}>
@@ -188,10 +203,12 @@ function AssetDetail({ d, a }: { d: Data; a: Asset }) {
       <TopBar title={a.name} back />
       <main className="content">
         <section className="card" style={{ gap: 0, paddingTop: 4, paddingBottom: 4 }}>
-          <KV k="Оценка" v={<Money v={a.value} cur={a.currency} />} />
-          <KV k="Дата оценки" v={<>{fmtDate(a.valuedAt)}{stale && <span className="badge stale">старше 90 дн.</span>}</>} />
-          <KV k="Вид" v={ASSET_KIND[a.kind]} />
-          <KV k="В структуре" v={STRUCT_LABEL[a.structure].split(' ')[0]} />
+          <KV k="Стоит сейчас" v={<Money v={assetValue(a)} cur={a.currency} />} />
+          {a.depreciation ? <KV k="Оценка на дату" v={<Money v={a.value} cur={a.currency} />} /> : null}
+          <KV k="Дата оценки" v={<>{fmtDate(a.valuedAt)}{stale && !a.depreciation && <span className="badge stale">старше 90 дн.</span>}</>} />
+          <KV k="Вид" v={ASSET_KIND[a.kind] ?? a.kind} />
+          <KV k="В капитале" v={a.personalUse ? 'для жизни' : STRUCT_LABEL[a.structure].split(' ')[0]} />
+          {a.depreciation ? <KV k="Дешевеет" v={`${fmtDec(a.depreciation * 100)}% в год`} /> : null}
           <KV k="Ликвидный" v={a.liquid ? 'да' : 'нет'} />
           <KV k="Приносит доход" v={a.incomeProducing ? 'да' : 'нет'} />
         </section>

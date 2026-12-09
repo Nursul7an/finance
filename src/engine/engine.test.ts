@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  alerts, businessStats, capital, cushionMonths, debtLoad, debtRemaining, flows, goalProgress, liquidityRatio,
+  alerts, assetValue, businessStats, capital, capitalParts, cushionMonths, debtLoad, debtRemaining, flows, goalProgress, liquidityRatio,
   monthFlows, passiveCoverage, realGrowth, realGrowthValue, sadaqaFact, savingsRate, structureShares, walletBalance, avgMonthly,
   type Data,
 } from './index';
@@ -207,5 +207,43 @@ describe('предупреждения', () => {
   it('два дня без ввода', () => {
     const a = alerts(data, '2026-12-15', '2026-12-12T09:00:00');
     expect(a.some((x) => x.id.startsWith('noinput'))).toBe(true);
+  });
+});
+
+describe('виды капитала', () => {
+  const home = { id: 10, name: 'Квартира, где живу', kind: 'home' as const, value: K(6_000_000), currency: 'KGS' as const, valuedAt: '2025-12-09', liquid: false, incomeProducing: false, structure: 'investments' as const, personalUse: true, scope: 'personal' as const, createdAt: '2025-12-09' };
+  const car = { id: 11, name: 'Машина', kind: 'vehicle' as const, value: 20_000_00, currency: 'USD' as const, valuedAt: '2025-12-09', liquid: false, incomeProducing: false, structure: 'investments' as const, personalUse: true, depreciation: 0.15, scope: 'personal' as const, createdAt: '2025-12-09' };
+
+  it('машина дешевеет на 15% в год от даты оценки', () => {
+    expect(assetValue(car, '2026-12-09')).toBe(17_000_00);
+    expect(assetValue(car, '2025-12-09')).toBe(20_000_00);
+    expect(assetValue(home, '2030-01-01')).toBe(K(6_000_000));
+  });
+
+  it('жильё и машина для жизни входят в капитал, но не в структуру', () => {
+    const base = capital(data, '2026-12-09');
+    const c = capital({ ...data, assets: [...data.assets, home, car] }, '2026-12-09');
+    const carKgs = toKgs(17_000_00, 'USD', RATE);
+    expect(c.net).toBe(base.net + K(6_000_000) + carKgs);
+    expect(c.personalUse).toBe(K(6_000_000) + carKgs);
+    expect(c.byStructure).toEqual(base.byStructure);
+    expect(structureShares(c)).toEqual(structureShares(base));
+  });
+
+  it('ликвидность не падает из-за своего жилья', () => {
+    const base = capital(data, '2026-12-09');
+    const c = capital({ ...data, assets: [...data.assets, home, car] }, '2026-12-09');
+    expect(liquidityRatio(c)).toBeCloseTo(liquidityRatio(base)!, 9);
+  });
+
+  it('состав по видам и три части сходятся с капиталом', () => {
+    const c = capital({ ...data, assets: [...data.assets, home, car] }, '2026-12-09');
+    expect(c.byKind.get('home')).toEqual({ value: K(6_000_000), count: 1 });
+    expect(c.byKind.get('vehicle')?.count).toBe(1);
+    let kinds = 0;
+    for (const v of c.byKind.values()) kinds += v.value;
+    expect(kinds - c.liabilities).toBe(c.net);
+    const p = capitalParts(c);
+    expect(p.living + p.reserve + p.working - c.liabilities).toBe(c.net);
   });
 });

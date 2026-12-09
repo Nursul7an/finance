@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { alerts, cushionStatus, passiveStatus, savingsStatus, summarize, type Alert } from '../engine';
+import { alerts, capitalParts, cushionStatus, passiveStatus, savingsStatus, summarize, type Alert } from '../engine';
 import { EyeButton, Hidden, Money, Mountains, Pct, ProgressBar, Skeleton, TabBar } from '../ui/components';
 import { IconChevron, IconGear, IconSpark, IconCheck } from '../ui/icons';
 import { usePrivacy } from '../ui/privacy';
@@ -12,6 +12,7 @@ import { lastTxCreated, saveSettings } from '../db/repo';
 import { db } from '../db/db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Data } from '../engine';
+import { PartsBar, PartRows } from './Capital';
 
 export default function Home() {
   const d = useData();
@@ -123,21 +124,19 @@ function HomeReady({ d }: { d: Data }) {
           </Link>
         ) : null}
 
-        <section className="card" style={{ gap: 0, paddingTop: 6, paddingBottom: 6 }}>
-          <Link className="kv" to="/wallets"><span className="k">Счета</span><span className="v"><Money v={sumWallets(d, s.capital.balances)} />< IconChevron className="chev" /></span></Link>
-          <Link className="kv" to="/assets"><span className="k">Активы</span><span className="v"><Money v={s.capital.gross - sumWallets(d, s.capital.balances) - s.capital.receivables} /><IconChevron className="chev" /></span></Link>
-          <Link className="kv" to="/debts"><span className="k">Долги</span><span className="v"><Money v={-s.capital.liabilities} /><IconChevron className="chev" /></span></Link>
-        </section>
+        <Link className="card" to="/capital" aria-label="Из чего капитал, открыть">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="label">Из чего капитал</span>
+            <IconChevron className="chev" />
+          </div>
+          <PartsBar parts={capitalParts(s.capital)} />
+          <PartRows parts={capitalParts(s.capital)} compact />
+          {s.capital.liabilities > 0 && <div className="kv" style={{ minHeight: 40 }}><span className="k" style={{ paddingLeft: 20 }}>Долги</span><span className="v"><Money v={-s.capital.liabilities} bare /><span className="caption" style={{ minWidth: 34 }} /></span></div>}
+        </Link>
       </main>
       <TabBar />
     </div>
   );
-}
-
-function sumWallets(d: Data, balances: Map<number, number>): number {
-  let s = 0;
-  for (const w of d.wallets) s += w.currency === 'KGS' ? balances.get(w.id!) ?? 0 : Math.round(((balances.get(w.id!) ?? 0) * d.settings.rate) / 10_000);
-  return s;
 }
 
 type Tip = { kind: 'alert'; text: string; to: string; dismiss?: () => void };
@@ -198,7 +197,7 @@ function HomeLoading() {
 
 const STEPS = [
   { key: 'goal', title: 'Цель капитала', sub: 'Сумма и срок, в $', to: '/goal?onboarding=1', cta: 'Указать цель капитала' },
-  { key: 'wallets', title: 'Счета и остатки', sub: 'Наличные, карты, сбережения', to: '/wallets?onboarding=1', cta: 'Добавить счета' },
+  { key: 'wallets', title: 'Счета и имущество', sub: 'Деньги, жильё, машина, земля', to: '/wallets?onboarding=1', cta: 'Добавить счета и имущество' },
   { key: 'sadaqa', title: 'Садака в месяц', sub: 'Фиксированная сумма', to: '/sadaqa?onboarding=1', cta: 'Указать садаку' },
   { key: 'business', title: 'Ваш бизнес', sub: 'Необязательно — можно позже', to: '/business/new?onboarding=1', cta: 'Добавить бизнес' },
 ] as const;

@@ -83,19 +83,35 @@ export interface CapitalBreakdown {
   receivables: number; // мне должны
   liquid: number; // деньги + золото + валюта
   liquidPersonal: number; // ликвидные личные деньги — для подушки
-  byStructure: Record<StructureClass, number>;
+  personalUse: number; // для жизни: своё жильё, своя машина — не входят в структуру
+  byStructure: Record<StructureClass, number>; // без имущества для жизни
+  byKind: Map<string, { value: number; count: number }>; // состав капитала по видам
   balances: Map<number, number>;
 }
 
-export function capital(d: Pick<Data, 'wallets' | 'txs' | 'assets' | 'debts' | 'settings'>): CapitalBreakdown {
+/** Текущая оценка актива: для того, что дешевеет (машина, техника), снижается от даты оценки */
+export function assetValue(a: Asset, today: string = isoDate()): number {
+  const r = a.depreciation ?? 0;
+  if (r <= 0 || a.value <= 0) return a.value;
+  const days = Math.max(0, daysBetween(a.valuedAt, today));
+  return Math.round(a.value * Math.pow(1 - Math.min(r, 0.99), days / 365));
+}
+
+export function capital(d: Pick<Data, 'wallets' | 'txs' | 'assets' | 'debts' | 'settings'>, today: string = isoDate()): CapitalBreakdown {
   const rate = d.settings.rate;
   const byStructure: Record<StructureClass, number> = { business: 0, savings: 0, investments: 0, liquidity: 0 };
+  const byKind = new Map<string, { value: number; count: number }>();
+  const addKind = (k: string, v: number) => {
+    const cur = byKind.get(k) ?? { value: 0, count: 0 };
+    byKind.set(k, { value: cur.value + v, count: cur.count + 1 });
+  };
   const balances = walletBalances(d.wallets, d.txs);
-  let gross = 0, liquid = 0, liquidPersonal = 0;
+  let gross = 0, liquid = 0, liquidPersonal = 0, personalUse = 0;
   for (const w of d.wallets) {
     const v = toKgs(balances.get(w.id!) ?? 0, w.currency, rate);
     gross += v;
     byStructure[w.structure] += v;
+    addKind(w.scope === 'business' ? 'money_business' : w.structure === 'savings' || w.structure === 'investments' ? 'money_savings' : 'money', v);
     if (w.liquid) {
       liquid += v;
       if (w.scope === 'personal') liquidPersonal += v;
@@ -103,9 +119,11 @@ export function capital(d: Pick<Data, 'wallets' | 'txs' | 'assets' | 'debts' | '
   }
   for (const a of d.assets) {
     if (a.sold) continue;
-    const v = toKgs(a.value, a.currency, rate);
+    const v = toKgs(assetValue(a, today), a.currency, rate);
     gross += v;
-    byStructure[a.structure] += v;
+    if (a.personalUse) personalUse += v;
+    else byStructure[a.structure] += v;
+    addKind(a.kind, v);
     if (a.liquid) liquid += v;
   }
   let liabilities = 0, receivables = 0;
@@ -113,21 +131,34 @@ export function capital(d: Pick<Data, 'wallets' | 'txs' | 'assets' | 'debts' | '
     if (debt.closed) continue;
     const rem = toKgs(debtRemaining(debt, d.txs, rate), debt.currency, rate);
     if (debt.direction === 'i_owe') liabilities += rem;
-    else receivables += rem;
+    else { receivables += rem; addKind('receivables', rem); }
   }
   gross += receivables;
   byStructure.savings += receivables;
-  return { net: gross - liabilities, gross, liabilities, receivables, liquid, liquidPersonal, byStructure, balances };
+  return { net: gross - liabilities, gross, liabilities, receivables, liquid, liquidPersonal, personalUse, byStructure, byKind, balances };
 }
 
+/** Три части капитала: для жизни, деньги и сбережения, работает на вас */
+export interface CapitalParts { living: number; reserve: number; working: number }
+export function capitalParts(c: CapitalBreakdown): CapitalParts {
+  return {
+    living: c.personalUse,
+    reserve: Math.max(0, c.byStructure.liquidity) + Math.max(0, c.byStructure.savings),
+    working: Math.max(0, c.byStructure.business) + Math.max(0, c.byStructure.investments),
+  };
+}
+
+/** Ликвидность считается от капитала без имущества для жизни: своё жильё не делает вас «неликвидным» */
 export function liquidityRatio(c: CapitalBreakdown): number | null {
-  return c.net > 0 ? c.liquid / c.net : null;
+  const base = c.net - c.personalUse;
+  return base > 0 ? c.liquid / base : null;
 }
 
 export function debtLoad(c: CapitalBreakdown): number | null {
   return c.net > 0 ? c.liabilities / c.net : null;
 }
 
+/** Структура капитала, который работает и хранится; жильё и машина для жизни не входят */
 export function structureShares(c: CapitalBreakdown): Record<StructureClass, number> | null {
   const total = STRUCTURE.reduce((s, k) => s + Math.max(0, c.byStructure[k]), 0);
   if (total <= 0) return null;
@@ -469,7 +500,7 @@ export function alerts(d: Data, today: string, lastTxCreated: string | null): Al
   const out: Alert[] = [];
   const t = parseIso(today);
   const month = monthKey(t);
-  const c = capital(d);
+  const c = capital(d, today);
   if (t.getDate() === 1 || t.getDate() <= 3) {
     out.push({ id: `review-${month}`, text: `Готов разбор за ${monthNameGen(addMonths(month, -1))}. Посмотрите показатели и 3 действия.`, to: `/review/${addMonths(month, -1)}` });
   }
@@ -529,7 +560,7 @@ export interface Summary {
 }
 
 export function summarize(d: Data, today = isoDate(), month = monthKey(parseIso(today))): Summary {
-  const c = capital(d);
+  const c = capital(d, today);
   const m = monthFlows(d, month);
   const avg = avgMonthly(d, today);
   return {

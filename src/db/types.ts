@@ -73,7 +73,18 @@ export interface Business {
   createdAt: string;
 }
 
-export type AssetKind = 'real_estate' | 'land' | 'gold' | 'currency' | 'equipment' | 'stake' | 'other';
+export type AssetKind =
+  | 'home' // жильё, где живу
+  | 'real_estate' // недвижимость под сдачу или вложение
+  | 'land'
+  | 'vehicle' // автомобиль, транспорт
+  | 'livestock' // скот
+  | 'gold'
+  | 'currency' // валюта наличными
+  | 'equipment' // оборудование и техника для бизнеса
+  | 'stake' // доля в бизнесе
+  | 'belongings' // ценные вещи: украшения, техника
+  | 'other';
 
 export interface Asset {
   id?: number;
@@ -85,6 +96,10 @@ export interface Asset {
   liquid: boolean;
   incomeProducing: boolean;
   structure: StructureClass;
+  /** Для жизни (своё жильё, своя машина): входит в капитал, но не в структуру инвестиций */
+  personalUse?: boolean;
+  /** Дешевеет в год, доля (0.15 = 15%). Текущая оценка снижается от даты оценки. */
+  depreciation?: number;
   scope: Scope;
   businessId?: number;
   sold?: boolean;

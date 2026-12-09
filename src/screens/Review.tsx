@@ -124,7 +124,7 @@ function ReviewBody({ d, month }: { d: Data; month: string }) {
           <div className="label">Структура капитала</div>
           <div className="caption" style={{ fontSize: 13 }}>План {STRUCTURE.map((k) => plan[k]).join('/')}</div>
           <div className="stack">{STRUCTURE.map((k) => <div key={k} style={{ width: `${plan[k]}%`, background: S_COLOR[k] }} />)}</div>
-          <div className="caption" style={{ fontSize: 13 }}>Факт <Hidden>{m.structure ? STRUCTURE.map((k) => Math.round(m.structure![k] * 100)).join('/') : '—'}</Hidden></div>
+          <div className="caption" style={{ fontSize: 13 }}>Факт <Hidden>{m.structure ? STRUCTURE.map((k) => Math.round(m.structure![k] * 100)).join('/') : '—'}</Hidden>{m.c.personalUse > 0 && <> · без жилья и машины для жизни (<Money v={m.c.personalUse} />)</>}</div>
           <StackBar shares={m.structure} />
           <div className="legend">{STRUCTURE.map((k) => <span key={k}><i style={{ background: S_COLOR[k] }} />{S_LABEL[k]}</span>)}</div>
         </section>

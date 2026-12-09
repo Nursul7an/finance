@@ -1,5 +1,6 @@
 /** Сводки движка в виде, пригодном для ИИ: только числа, без имён контрагентов */
-import { businessStats, debtRemaining, monthFlows, savingsRate, summarize, type Data, type Metric } from '../engine';
+import { businessStats, capitalParts, debtRemaining, monthFlows, savingsRate, summarize, type Data, type Metric } from '../engine';
+import { CAPITAL_KIND_LABEL } from '../lib/capitalKinds';
 import { addMonths, isoDate, monthKey } from '../lib/dates';
 import { fromMinor, toKgs } from '../lib/money';
 
@@ -18,6 +19,8 @@ export function summaryFacts(d: Data, today = isoDate()) {
     активы_сом: som(s.capital.gross),
     мои_долги_сом: som(s.capital.liabilities),
     мне_должны_сом: som(s.capital.receivables),
+    состав_по_видам_сом: Object.fromEntries([...s.capital.byKind.entries()].map(([k, v]) => [CAPITAL_KIND_LABEL[k] ?? k, som(v.value)])),
+    части_капитала_сом: (() => { const p = capitalParts(s.capital); return { для_жизни_жильё_машина: som(p.living), деньги_и_сбережения: som(p.reserve), работает_на_вас: som(p.working) }; })(),
     реальный_рост_месяц_проц: s.growthMonth.need ? { нужно_дней_данных: s.growthMonth.days } : pct(s.growthMonth.value.value),
     реальный_рост_год_проц: s.growthYear.need ? { нужно_дней_данных: s.growthYear.days } : { проц: pct(s.growthYear.value.value), за_дней: s.growthYear.value.days },
     этот_месяц: monthFacts(d, monthKey()),
@@ -28,7 +31,7 @@ export function summaryFacts(d: Data, today = isoDate()) {
     подушка_мес: metric(s.cushion, (v) => Math.round(v * 10) / 10),
     ликвидность_проц: pct(s.liquidity),
     долговая_нагрузка_проц_от_капитала: pct(s.debtLoad),
-    структура_факт_проц: s.structure && {
+    структура_факт_проц_без_имущества_для_жизни: s.structure && {
       бизнес: pct(s.structure.business), сбережения: pct(s.structure.savings), инвестиции: pct(s.structure.investments), ликвидность: pct(s.structure.liquidity),
     },
     структура_план_проц: d.goal?.structure ?? { business: 60, savings: 15, investments: 15, liquidity: 10 },

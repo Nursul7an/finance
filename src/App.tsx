@@ -12,6 +12,7 @@ import Debts, { DebtDetail, DebtForm } from './screens/Debts';
 import Wallets, { WalletForm } from './screens/Wallets';
 import Assets, { AssetForm } from './screens/Assets';
 import Settings, { SadaqaScreen } from './screens/Settings';
+import CapitalScreen from './screens/Capital';
 import { processQueue } from './lib/queue';
 
 function ScrollTop() {
@@ -36,6 +37,7 @@ export default function App() {
         <ScrollTop />
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/capital" element={<CapitalScreen />} />
           <Route path="/operations" element={<Operations />} />
           <Route path="/add" element={<Add />} />
           <Route path="/tx/:id" element={<Add />} />
