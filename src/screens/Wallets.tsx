@@ -121,7 +121,7 @@ function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
         <label className="field"><span>Чей счёт</span>
           <select className="input" value={owner} onChange={(e) => setOwner(e.target.value)}>
             <option value="personal">Личный</option>
-            {d.businesses.map((b) => <option key={b.id} value={`b${b.id}`}>Бизнес · {b.name}</option>)}
+            {d.businesses.filter((b) => b.role !== 'passive' || `b${b.id}` === owner).map((b) => <option key={b.id} value={`b${b.id}`}>Бизнес · {b.name}</option>)}
           </select>
           <span className="caption">{owner === 'personal' ? 'Ваши деньги: траты отсюда — личные расходы.' : 'Касса или счёт бизнеса: выручка и расходы отсюда идут в прибыль бизнеса.'}</span>
         </label>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  alerts, assetValue, businessStats, capital, capitalParts, cushionMonths, debtLoad, debtRemaining, flows, goalProgress, liquidityRatio,
+  alerts, assetValue, businessStats, capital, capitalParts, cushionMonths, debtLoad, debtRemaining, flows, goalProgress, passiveStats, liquidityRatio,
   monthFlows, passiveCoverage, realGrowth, realGrowthValue, sadaqaFact, savingsRate, structureShares, walletBalance, avgMonthly,
   type Data,
 } from './index';
@@ -256,5 +256,33 @@ describe('виды капитала', () => {
     expect(kinds - c.liabilities).toBe(c.net);
     const p = capitalParts(c);
     expect(p.living + p.reserve + p.working - c.liabilities).toBe(c.net);
+  });
+});
+
+describe('пассивный бизнес', () => {
+  it('вложил $41 000 в грузовики: получено, окупаемость, доход в год, стоимость', () => {
+    const b = { id: 7, name: 'Грузоперевозки', activity: 'перевозки', startedAt: '2025-12', invested: 41_000_00, currency: 'USD' as const,
+      status: 'active' as const, role: 'passive' as const, holding: 'assets' as const, payout: 'rent' as const, receivedBefore: 9_000_00, createdAt: '2025-12-01' };
+    const pay = tx({ type: 'income', amount: 1_000_00, currency: 'USD', date: '2026-11-20', businessId: 7, incomeKind: 'passive' });
+    const truck = { id: 1, name: 'Грузовики', kind: 'vehicle' as const, value: 41_000_00, currency: 'USD' as const, valuedAt: '2026-12-01',
+      liquid: false, incomeProducing: true, structure: 'investments' as const, personalUse: false, depreciation: 0.15, scope: 'business' as const, businessId: 7, createdAt: '2026-12-01' };
+    const p = passiveStats({ txs: [...txs, pay], assets: [truck], settings }, b, '2026-12-01');
+    const usd = (v: number) => toKgs(v, 'USD', RATE);
+    expect(p.receivedKgs).toBe(usd(10_000_00));
+    expect(p.payback).toBeCloseTo(10 / 41, 6);
+    expect(p.valueKgs).toBe(usd(41_000_00));
+    expect(p.totalReturnKgs).toBe(usd(10_000_00));
+    expect(p.history[10].amount).toBe(usd(1_000_00)); // ноябрь
+    // 10 000 $ за ~12 месяцев → ~24% в год, окупится примерно через 3 года
+    expect(p.yieldAnnual!).toBeGreaterThan(0.23);
+    expect(p.yieldAnnual!).toBeLessThan(0.25);
+    expect(p.paybackLeftMonths!).toBeGreaterThan(36);
+    expect(p.paybackLeftMonths!).toBeLessThan(38);
+  });
+  it('выплата — личный пассивный доход, не выручка бизнеса', () => {
+    const pay = tx({ type: 'income', amount: K(50_000), date: '2026-11-20', businessId: 7, incomeKind: 'passive' });
+    const f = flows({ ...data, txs: [pay] }, '2026-11-01', '2026-11-30');
+    expect(f.incomeByKind.passive).toBe(K(50_000));
+    expect(f.business.size).toBe(0);
   });
 });

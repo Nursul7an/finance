@@ -382,6 +382,47 @@ export function businessStats(d: Pick<Data, 'txs' | 'wallets' | 'settings'>, b: 
   return { month: m, margin: m.revenue > 0 ? m.profit / m.revenue : null, roiAnnual, paybackMonths, investedKgs, history };
 }
 
+// ───────────────────────── Пассивный бизнес: вложил деньги, получаю выплаты
+
+export const isPassive = (b: Business) => b.role === 'passive';
+
+export interface PassiveStats {
+  investedKgs: number;
+  receivedKgs: number; // всего получено, включая до начала учёта
+  payback: number | null; // получено / вложено
+  yieldAnnual: number | null; // средняя выплата за год / вложено
+  paybackLeftMonths: number | null; // 0 — уже окупилось
+  valueKgs: number; // стоимость доли или имущества сейчас
+  totalReturnKgs: number; // получено + стоимость − вложено
+  history: { month: string; amount: number }[]; // выплаты за 12 месяцев
+}
+
+/** Выплаты от пассивного бизнеса — личный доход с businessId этого бизнеса */
+export const isPayout = (t: Transaction, bizId: number) => t.type === 'income' && t.scope === 'personal' && t.businessId === bizId;
+
+export function passiveStats(d: Pick<Data, 'txs' | 'assets' | 'settings'>, b: Business, today: string = isoDate()): PassiveStats {
+  const rate = d.settings.rate;
+  const investedKgs = toKgs(b.invested, b.currency, rate);
+  const payouts = d.txs.filter((t) => isPayout(t, b.id!));
+  let receivedKgs = toKgs(b.receivedBefore ?? 0, b.currency, rate);
+  for (const t of payouts) receivedKgs += toKgs(t.amount, t.currency, t.rate || rate);
+  const months = Math.max(1, daysBetween(`${b.startedAt}-01`, today) / DAYS_IN_MONTH);
+  const perMonth = receivedKgs / months;
+  const payback = investedKgs > 0 ? receivedKgs / investedKgs : null;
+  const yieldAnnual = investedKgs > 0 && receivedKgs > 0 ? (perMonth * 12) / investedKgs : null;
+  const paybackLeftMonths = investedKgs <= receivedKgs ? 0 : perMonth > 0 ? (investedKgs - receivedKgs) / perMonth : null;
+  let valueKgs = 0;
+  for (const a of d.assets) if (!a.sold && a.businessId === b.id) valueKgs += toKgs(assetValue(a, today), a.currency, rate);
+  const thisMonth = today.slice(0, 7);
+  const history: { month: string; amount: number }[] = [];
+  for (let i = 11; i >= 0; i--) {
+    const mk = addMonths(thisMonth, -i);
+    const [a, z] = monthRange(mk);
+    history.push({ month: mk, amount: payouts.filter((t) => t.date >= a && t.date <= z).reduce((s, t) => s + toKgs(t.amount, t.currency, t.rate || rate), 0) });
+  }
+  return { investedKgs, receivedKgs, payback, yieldAnnual, paybackLeftMonths, valueKgs, totalReturnKgs: receivedKgs + valueKgs - investedKgs, history };
+}
+
 // ───────────────────────── 10. Садака
 
 export function sadaqaFact(d: Pick<Data, 'txs' | 'categories' | 'settings'>, month: string): { plan: number; fact: number; ratio: number | null } {

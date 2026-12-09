@@ -9,7 +9,7 @@ import { downscale } from '../lib/image';
 import { convert, fmtNum, parseAmountInput } from '../lib/money';
 import { fmtDate, isoDate, addDays } from '../lib/dates';
 import { INCOME_KIND } from '../lib/txview';
-import { debtRemaining, type Data } from '../engine';
+import { debtRemaining, isPassive, type Data } from '../engine';
 import type { Currency, Draft, IncomeKind, Scope, Transaction, TxType, Wallet } from '../db/types';
 
 type Main = 'expense' | 'income' | 'transfer' | 'debt';
@@ -96,7 +96,12 @@ function AddForm({ d }: { d: Data }) {
   const currency: Currency = wallet?.currency ?? 'KGS';
   const sadaqa = d.categories.find((c) => c.key === 'sadaqa');
 
+  // выплата от бизнеса, куда я только вложил деньги: в форме выбран бизнес, но доход личный и пассивный
+  const passiveBiz = (id?: number) => { const b = id != null ? d.businesses.find((x) => x.id === id) : undefined; return !!b && isPassive(b); };
+  const isPayout = main === 'income' && scope === 'business' && passiveBiz(businessId);
+  const payoutCategory = (id?: number) => d.categories.find((c) => c.key === (d.businesses.find((x) => x.id === id)?.payout === 'rent' ? 'rent_in' : 'dividends'))?.id;
   const defaultWallet = (sc: Scope, biz?: number, cur?: Currency): Wallet | undefined => {
+    if (sc === 'business' && passiveBiz(biz)) sc = 'personal';
     const pool = activeWallets.filter((w) => (sc === 'business' ? w.scope === 'business' && (biz == null || w.businessId === biz) : w.scope === 'personal'));
     const list = pool.length ? pool : activeWallets;
     return list.find((w) => cur && w.currency === cur && w.liquid) ?? list.find((w) => cur && w.currency === cur) ?? list.find((w) => w.liquid) ?? list[0];
@@ -114,7 +119,7 @@ function AddForm({ d }: { d: Data }) {
       setAmountStr(fmtNum(editing.amount).replace(/ /g, ' '));
       setWalletId(editing.walletId); setToWalletId(editing.toWalletId);
       setToAmountStr(editing.toAmount != null ? String(editing.toAmount / 100) : '');
-      setCategoryId(editing.categoryId); setScope(editing.scope); setBusinessId(editing.businessId);
+      setCategoryId(editing.categoryId); setScope(editing.type === 'income' && passiveBiz(editing.businessId) ? 'business' : editing.scope); setBusinessId(editing.businessId);
       setIncomeKind(editing.incomeKind ?? 'active'); setDate(editing.date); setNote(editing.note ?? '');
       setDebtId(editing.debtId); setSource(editing.source); setConfidence(editing.aiConfidence);
       return;
@@ -125,7 +130,8 @@ function AddForm({ d }: { d: Data }) {
     setScope(sc); setBusinessId(biz);
     setWalletId(defaultWallet(sc, biz)?.id);
     const catKey = params.get('cat');
-    setCategoryId(catKey ? d.categories.find((c) => c.key === catKey)?.id : defaultCategory(t, sc));
+    setCategoryId(catKey ? d.categories.find((c) => c.key === catKey)?.id : passiveBiz(biz) ? payoutCategory(biz) : defaultCategory(t, sc));
+    if (passiveBiz(biz)) setIncomeKind('passive');
     if (catKey === 'sadaqa' && d.settings.sadaqa) {
       const w = defaultWallet('personal', undefined, d.settings.sadaqa.currency);
       setWalletId(w?.id);
@@ -148,6 +154,13 @@ function AddForm({ d }: { d: Data }) {
   // при смене типа — подходящая категория
   const switchMain = (m: Main) => {
     setMain(m); setTouched(true);
+    if (m !== 'income' && scope === 'business' && passiveBiz(businessId)) {
+      // в вложение можно только получать выплаты — расход и прочее идут как личные
+      setScope('personal'); setBusinessId(undefined);
+      if (m === 'expense') setCategoryId(defaultCategory(m, 'personal'));
+      return;
+    }
+    if (m === 'income' && scope === 'business' && passiveBiz(businessId)) { setCategoryId(payoutCategory(businessId)); setIncomeKind('passive'); return; }
     if (m === 'expense' || m === 'income') setCategoryId(defaultCategory(m, scope));
   };
 
@@ -261,10 +274,10 @@ function AddForm({ d }: { d: Data }) {
     try {
       const base: Omit<Transaction, 'id' | 'createdAt'> = {
         type, amount, currency: wallet.currency, rate: d.settings.rate, walletId: wallet.id!, date,
-        scope: main === 'expense' || main === 'income' ? scope : wallet.scope,
+        scope: isPayout ? 'personal' : main === 'expense' || main === 'income' ? scope : wallet.scope,
         businessId: (main === 'expense' || main === 'income') && scope === 'business' ? businessId : undefined,
         categoryId: main === 'expense' || main === 'income' ? categoryId : undefined,
-        incomeKind: main === 'income' && scope === 'personal' ? incomeKind : undefined,
+        incomeKind: isPayout ? 'passive' : main === 'income' && scope === 'personal' ? incomeKind : undefined,
         note: note.trim() || undefined,
         source, aiConfidence: confidence, edited: aiFilled ? touched : undefined,
       };
@@ -317,11 +330,14 @@ function AddForm({ d }: { d: Data }) {
   }
 
   const touch = <T,>(fn: (v: T) => void) => (v: T) => { fn(v); setTouched(true); };
-  const cats = d.categories.filter((c) => !c.archived && c.kind === (main === 'income' ? 'income' : 'expense') && (c.scope === scope || c.scope === 'both'));
+  const catScope: Scope = isPayout ? 'personal' : scope;
+  const cats = d.categories.filter((c) => !c.archived && c.kind === (main === 'income' ? 'income' : 'expense') && (c.scope === catScope || c.scope === 'both'));
   const cat = d.categories.find((c) => c.id === categoryId);
   const biz = d.businesses.find((b) => b.id === businessId);
   const debt = d.debts.find((x) => x.id === debtId);
-  const scopeOptions = [{ value: 'personal', label: 'Личное' }, ...d.businesses.filter((b) => b.status !== 'closed').map((b) => ({ value: `b${b.id}`, label: `Бизнес · ${b.name}` }))];
+  const scopeOptions = [{ value: 'personal', label: 'Личное' }, ...d.businesses.filter((b) => b.status !== 'closed' && !isPassive(b)).map((b) => ({ value: `b${b.id}`, label: `Бизнес · ${b.name}` }))];
+  // для дохода — ещё выплаты от вложений
+  const incomeScopeOptions = [...scopeOptions, ...d.businesses.filter((b) => b.status !== 'closed' && isPassive(b)).map((b) => ({ value: `b${b.id}`, label: `Выплата · ${b.name}`, sub: 'вложил деньги — пассивный доход' }))];
   const walletLabel = (w?: Wallet) => (w ? `${w.name}${w.currency === 'USD' ? ' · $' : ''}` : 'Выбрать');
 
   if (phase === 'reading') {
@@ -413,7 +429,7 @@ function AddForm({ d }: { d: Data }) {
 
           {!isAsset && (main === 'expense' || main === 'income') && (
             <>
-              <KV k="Чьё" v={scope === 'business' ? `Бизнес · ${biz?.name ?? '?'}` : 'Личное'} onClick={() => setPicker('scope')} />
+              <KV k={isPayout ? 'Откуда' : 'Чьё'} v={scope === 'business' ? `${isPayout ? 'Выплата' : 'Бизнес'} · ${biz?.name ?? '?'}` : 'Личное'} onClick={() => setPicker('scope')} />
               <KV k="Категория" v={cat?.name ?? 'Выбрать'} onClick={() => setPicker('category')} />
               {main === 'income' && scope === 'personal' && <KV k="Тип дохода" v={INCOME_KIND[incomeKind]} onClick={() => setPicker('kind')} />}
             </>
@@ -464,13 +480,15 @@ function AddForm({ d }: { d: Data }) {
       <Picker open={picker === 'category'} onClose={() => setPicker(null)} title="Категория" value={categoryId}
         options={cats.map((c) => ({ value: c.id!, label: c.name }))} onPick={touch(setCategoryId)} />
       <Picker open={picker === 'scope'} onClose={() => setPicker(null)} title="Чьё" value={scope === 'business' ? `b${businessId}` : 'personal'}
-        options={scopeOptions} onPick={touch((v: string) => {
+        options={main === 'income' ? incomeScopeOptions : scopeOptions} onPick={touch((v: string) => {
           const sc: Scope = v === 'personal' ? 'personal' : 'business';
           const b = sc === 'business' ? Number(v.slice(1)) : undefined;
+          const pay = passiveBiz(b);
           setScope(sc); setBusinessId(b);
-          setCategoryId(defaultCategory(main === 'income' ? 'income' : 'expense', sc));
+          setCategoryId(pay ? payoutCategory(b) : defaultCategory(main === 'income' ? 'income' : 'expense', sc));
+          if (pay) setIncomeKind('passive');
           const w = defaultWallet(sc, b, wallet?.currency);
-          if (w && (sc === 'business' ? w.businessId === b : w.scope === 'personal')) setWalletId(w.id);
+          if (w && (sc === 'business' && !pay ? w.businessId === b : w.scope === 'personal')) setWalletId(w.id);
         })} />
       <Picker open={picker === 'kind'} onClose={() => setPicker(null)} title="Тип дохода" value={incomeKind}
         options={(Object.keys(INCOME_KIND) as IncomeKind[]).map((k) => ({ value: k, label: INCOME_KIND[k], sub: KIND_HINT[k] }))} onPick={touch(setIncomeKind)} />

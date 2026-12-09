@@ -1,5 +1,5 @@
 /** Сводки движка в виде, пригодном для ИИ: только числа, без имён контрагентов */
-import { businessStats, capitalParts, debtRemaining, monthFlows, savingsRate, summarize, type Data, type Metric } from '../engine';
+import { businessStats, isPassive, passiveStats, capitalParts, debtRemaining, monthFlows, savingsRate, summarize, type Data, type Metric } from '../engine';
 import { CAPITAL_KIND_LABEL } from '../lib/capitalKinds';
 import { addMonths, isoDate, monthKey } from '../lib/dates';
 import { fromMinor, toKgs } from '../lib/money';
@@ -81,9 +81,21 @@ function expensesByCategory(d: Data, month: string): Record<string, number> {
 
 export function businessFacts(d: Data, month = monthKey()) {
   return d.businesses.filter((b) => b.status !== 'closed').map((b) => {
+    if (isPassive(b)) {
+      const p = passiveStats(d, b);
+      return {
+        id: b.id, название: b.name, деятельность: b.activity, участие: 'пассивное: вложил деньги, не управляю', с: b.startedAt,
+        что_у_меня: b.holding === 'assets' ? 'своё имущество' : `доля${b.sharePct ? ` ${b.sharePct}%` : ''}`,
+        как_платят: b.payout === 'rent' ? 'аренда (иджара)' : 'доля прибыли (мушарака)',
+        вложено_сом: som(p.investedKgs), получено_всего_сом: som(p.receivedKgs), окупилось_проц: pct(p.payback),
+        доход_в_год_проц: pct(p.yieldAnnual), окупится_через_мес: p.paybackLeftMonths == null ? null : Math.round(p.paybackLeftMonths),
+        стоимость_сейчас_сом: som(p.valueKgs), итог_сом: som(p.totalReturnKgs),
+        выплаты_12_мес_сом: p.history.map((h) => ({ месяц: h.month, выплата: som(h.amount) })),
+      };
+    }
     const s = businessStats(d, b, month);
     return {
-      id: b.id, название: b.name, деятельность: b.activity, с: b.startedAt, вложено_сом: som(s.investedKgs),
+      id: b.id, название: b.name, деятельность: b.activity, участие: 'активное: управляю', с: b.startedAt, вложено_сом: som(s.investedKgs),
       месяц: month, выручка_сом: som(s.month.revenue), расходы_сом: som(s.month.expenses), прибыль_сом: som(s.month.profit),
       маржа_проц: pct(s.margin), roi_годовой_проц: s.roiAnnual.need ? { нужно_дней_данных: s.roiAnnual.days } : pct(s.roiAnnual.value),
       окупаемость_мес: s.paybackMonths == null ? null : Math.round(s.paybackMonths),

@@ -70,6 +70,16 @@ export interface Business {
   invested: number; // вложено, минимальные единицы currency
   currency: Currency;
   status: 'active' | 'paused' | 'closed';
+  /** Как участвую: active — управляю сам (выручка, расходы, касса); passive — вложил деньги, получаю выплаты */
+  role?: 'active' | 'passive';
+  /** passive: что у меня — доля в бизнесе или своё имущество (машины, оборудование) */
+  holding?: 'share' | 'assets';
+  /** passive: моя доля, % (необязательно) */
+  sharePct?: number;
+  /** passive: как платят — доля прибыли (мушарака) или аренда моего имущества (иджара). Гарантированного % нет. */
+  payout?: 'profit_share' | 'rent';
+  /** passive: получено до начала учёта в приложении, в валюте бизнеса */
+  receivedBefore?: number;
   createdAt: string;
 }
 

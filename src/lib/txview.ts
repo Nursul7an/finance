@@ -39,6 +39,7 @@ export function txView(t: Transaction, l: Lookups): TxView {
     case 'income':
       sign = 1; tone = 'pos';
       if (t.scope === 'business') { parts.push('Выручка'); tag = biz ? abbr(biz.name) : 'БЗ'; if (!t.note && biz) title = `${biz.name} — выручка`; }
+      else if (biz) { parts.push(`Выплата · ${biz.name}`); tag = abbr(biz.name); if (!t.note) title = `${biz.name} — выплата`; }
       else { parts.push(INCOME_KIND[t.incomeKind ?? 'active']); tag = { active: 'АК', business: 'БЗ', passive: 'ПС', portfolio: 'ПФ' }[t.incomeKind ?? 'active']; }
       break;
     case 'expense':
