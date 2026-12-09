@@ -4,7 +4,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { execSync } from 'node:child_process';
 
 // версия сборки: коммит + время. version.json не кэшируется — по нему приложение узнаёт, что вышло обновление
-const sha = (process.env.GITHUB_SHA ?? (() => { try { return execSync('git rev-parse HEAD').toString().trim(); } catch { return 'dev'; } })()).slice(0, 7);
+const sha = (process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.GITHUB_SHA ?? (() => { try { return execSync('git rev-parse HEAD').toString().trim(); } catch { return 'dev'; } })()).slice(0, 7);
 const VERSION = { sha, builtAt: new Date().toISOString() };
 
 export default defineConfig({

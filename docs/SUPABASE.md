@@ -10,7 +10,7 @@
    ```
    Без `{{ .Token }}` придёт ссылка вместо кода, а ссылка на iPhone открывается в Safari, не в приложении.
 4. **Вход по email** включён по умолчанию (Authentication → Sign In / Providers → Email). Регистрацию новых пользователей после своего первого входа можно выключить там же («Allow new users to sign up» → off): тогда никто другой не создаст аккаунт.
-5. **Ключи для приложения.** Project Settings → API: `Project URL` и `anon` / `publishable` key — их кладём в `.env.production`:
+5. **Ключи для приложения.** Project Settings → API: `Project URL` и `anon` / `publishable` key. Их добавляют в Vercel → проект finance → Settings → Environment Variables (Production) или в файл `.env.production` в репозитории:
    ```
    VITE_SUPABASE_URL=https://xxxx.supabase.co
    VITE_SUPABASE_ANON_KEY=eyJ... или sb_publishable_...
