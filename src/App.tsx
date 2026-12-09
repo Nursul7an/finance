@@ -14,6 +14,7 @@ import Assets, { AssetForm } from './screens/Assets';
 import Settings, { SadaqaScreen } from './screens/Settings';
 import CapitalScreen from './screens/Capital';
 import SyncScreen from './screens/Sync';
+import { ErrorBar } from './ui/ErrorBar';
 import { processQueue } from './lib/queue';
 
 function ScrollTop() {
@@ -35,6 +36,7 @@ export default function App() {
   return (
     <PrivacyProvider>
       <HashRouter>
+        <ErrorBar />
         <ScrollTop />
         <Routes>
           <Route path="/" element={<Home />} />

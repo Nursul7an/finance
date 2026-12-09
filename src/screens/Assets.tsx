@@ -9,6 +9,7 @@ import { db } from '../db/db';
 import { buyAsset, revalueAsset, sellAsset, takeSnapshot } from '../db/repo';
 import { convert, fmtDec, fmtNum, parseAmountInput, toKgs } from '../lib/money';
 import { daysBetween, fmtDate, isoDate } from '../lib/dates';
+import { logError } from '../lib/diag';
 import { STRUCT_LABEL } from './Wallets';
 import type { Asset, AssetKind, Currency, StructureClass } from '../db/types';
 
@@ -79,6 +80,8 @@ function AssetEdit({ d, existing }: { d: Data; existing?: Asset }) {
   const [dep, setDep] = useState(fmtDec((existing ? existing.depreciation ?? 0 : def.depreciation) * 100));
   const [owner, setOwner] = useState(existing?.scope === 'business' ? `b${existing.businessId}` : 'personal');
   const [payFrom, setPayFrom] = useState<string>('');
+  const [busy, setBusy] = useState(false);
+  const [saveErr, setSaveErr] = useState('');
   const v = parseAmountInput(value);
   const valid = name.trim() && v != null && v > 0;
   const missing = !name.trim() ? 'Введите название' : !value.trim() ? 'Введите стоимость' : v == null ? 'Сумма не распознана — пишите цифрами, например 15000' : v <= 0 ? 'Стоимость должна быть больше нуля' : null;
@@ -92,7 +95,14 @@ function AssetEdit({ d, existing }: { d: Data; existing?: Asset }) {
   const depNum = Number(dep.replace(',', '.')) || 0;
 
   async function save() {
-    if (!valid) return;
+    if (!valid || busy) return;
+    setBusy(true); setSaveErr('');
+    try { await doSave(); } catch (e) {
+      setSaveErr(logError('сохранение актива', e).message);
+    } finally { setBusy(false); }
+  }
+
+  async function doSave() {
     const scope = owner === 'personal' ? 'personal' as const : 'business' as const;
     const data = {
       name: name.trim(), kind, currency, liquid, incomeProducing: income, structure: scope === 'business' ? 'business' as const : structure,
@@ -159,7 +169,10 @@ function AssetEdit({ d, existing }: { d: Data; existing?: Asset }) {
           </label>
         )}
       </main>
-      <div className="bottom-actions"><Missing text={missing} /><button className="btn" disabled={!valid} onClick={save}>Сохранить</button></div>
+      <div className="bottom-actions">
+        <Missing text={saveErr ? `Не сохранилось: ${saveErr}` : missing} />
+        <button className="btn" disabled={!valid || busy} onClick={save}>{busy ? 'Сохраняю…' : 'Сохранить'}</button>
+      </div>
     </div>
   );
 }

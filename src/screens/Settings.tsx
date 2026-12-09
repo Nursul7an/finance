@@ -11,6 +11,7 @@ import { fmtDate, isoDate } from '../lib/dates';
 import { STRUCTURE, type Data } from '../engine';
 import { signOut, useSync, type SyncStatus } from '../sync';
 import { UpdateCard } from '../ui/UpdateCard';
+import { diagReport } from '../lib/diag';
 
 const SYNC_LABEL: Record<SyncStatus, string> = { off: 'Не настроено', 'signed-out': 'Не подключено', 'needs-password': 'Нужен пароль', idle: 'Синхронизировано', syncing: 'Синхронизирую…', offline: 'Ждёт интернета', error: 'Ошибка синхронизации' };
 import type { Currency, StructureClass } from '../db/types';
@@ -150,6 +151,8 @@ function SettingsBody({ d }: { d: Data }) {
           <button className="btn ghost small" onClick={() => shareFile('finance-reminders.ics', remindersIcs({ sadaqaDay: s.sadaqa?.day }), 'text/calendar')}>Напоминания в Календарь</button>
         </section>
 
+        <DiagCard />
+
         <button className="btn danger small" onClick={wipe}>Удалить все данные</button>
         <p className="caption">Finance · данные на устройстве · без рибы</p>
       </main>
@@ -209,5 +212,23 @@ export function SadaqaScreen() {
         {onboarding && <button className="btn ghost small" onClick={skip}>Пропустить</button>}
       </div>
     </div>
+  );
+}
+
+function DiagCard() {
+  const [text, setText] = useState('');
+  const [copied, setCopied] = useState(false);
+  return (
+    <section className="card">
+      <div className="label">Диагностика</div>
+      <div className="muted" style={{ fontSize: 14 }}>Если что-то не сохраняется — сформируйте отчёт и пришлите его разработчику. Сумм и названий в отчёте нет.</div>
+      <button className="btn ghost small" onClick={async () => { setText(await diagReport()); setCopied(false); }}>Сформировать отчёт</button>
+      {text && (
+        <>
+          <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 12, margin: 0, padding: 10, background: 'var(--surface-2, rgba(255,255,255,.04))', borderRadius: 10 }}>{text}</pre>
+          <button className="btn small" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopied(true); } catch { setCopied(false); } }}>{copied ? 'Скопировано' : 'Скопировать отчёт'}</button>
+        </>
+      )}
+    </section>
   );
 }
