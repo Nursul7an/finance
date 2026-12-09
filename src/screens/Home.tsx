@@ -12,6 +12,7 @@ import { lastTxCreated, saveSettings } from '../db/repo';
 import { db } from '../db/db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Data } from '../engine';
+import { UpdateBanner } from '../ui/UpdateCard';
 import { PartsBar, PartRows } from './Capital';
 
 export default function Home() {
@@ -53,6 +54,7 @@ function HomeReady({ d }: { d: Data }) {
       <Mountains />
       <Header />
       <main className="content" style={{ position: 'relative' }}>
+        <UpdateBanner />
         <button onClick={toggle} style={{ textAlign: 'left', background: 'none', border: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span className="label">Чистый капитал</span>
           <span className="hero"><Money v={s.capital.net} bare /> <span className="cur">сом</span></span>
@@ -211,6 +213,7 @@ function Onboarding({ d }: { d: Data }) {
     <div className="screen with-tabs">
       <Header />
       <main className="content">
+        <UpdateBanner />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span className="label">Чистый капитал</span>
           <span className="hero" style={{ color: 'var(--border)' }}>— <span style={{ color: 'var(--border)' }}>сом</span></span>

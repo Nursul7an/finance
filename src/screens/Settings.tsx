@@ -10,6 +10,7 @@ import { fmtDec, fmtMoney, parseAmountInput, rateToInt, fmtNum } from '../lib/mo
 import { fmtDate, isoDate } from '../lib/dates';
 import { STRUCTURE, type Data } from '../engine';
 import { signOut, useSync, type SyncStatus } from '../sync';
+import { UpdateCard } from '../ui/UpdateCard';
 
 const SYNC_LABEL: Record<SyncStatus, string> = { off: 'Не настроено', 'signed-out': 'Не подключено', 'needs-password': 'Нужен пароль', idle: 'Синхронизировано', syncing: 'Синхронизирую…', offline: 'Ждёт интернета', error: 'Ошибка синхронизации' };
 import type { Currency, StructureClass } from '../db/types';
@@ -97,6 +98,7 @@ function SettingsBody({ d }: { d: Data }) {
     <div className="screen">
       <TopBar title="Настройки" back eye={false} />
       <main className="content">
+        <UpdateCard />
         <section className="card">
           <div className="label">Курс и инфляция</div>
           <label className="field"><span>Курс доллара, сом за $1</span><input className="input" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></label>

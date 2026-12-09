@@ -1,6 +1,5 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { registerSW } from 'virtual:pwa-register';
 import '@fontsource/manrope/400.css';
 import '@fontsource/manrope/600.css';
 import '@fontsource/manrope/700.css';
@@ -10,8 +9,9 @@ import App from './App';
 import { ensureSeed } from './db/db';
 import { takeSnapshot } from './db/repo';
 import { startSync } from './sync';
+import { initUpdates } from './lib/update';
 
-registerSW({ immediate: true });
+initUpdates();
 
 // просим Safari не очищать IndexedDB
 navigator.storage?.persist?.().catch(() => {});
