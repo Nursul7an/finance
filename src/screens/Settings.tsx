@@ -9,6 +9,9 @@ import { remindersIcs } from '../lib/ics';
 import { fmtDec, fmtMoney, parseAmountInput, rateToInt, fmtNum } from '../lib/money';
 import { fmtDate, isoDate } from '../lib/dates';
 import { STRUCTURE, type Data } from '../engine';
+import { signOut, useSync, type SyncStatus } from '../sync';
+
+const SYNC_LABEL: Record<SyncStatus, string> = { off: 'Не настроено', 'signed-out': 'Не подключено', 'needs-password': 'Нужен пароль', idle: 'Синхронизировано', syncing: 'Синхронизирую…', offline: 'Ждёт интернета', error: 'Ошибка синхронизации' };
 import type { Currency, StructureClass } from '../db/types';
 
 export default function Settings() {
@@ -20,6 +23,7 @@ export default function Settings() {
 const S_LABEL: Record<StructureClass, string> = { business: 'Бизнес', savings: 'Сбережения', investments: 'Инвестиции', liquidity: 'Ликвидность' };
 
 function SettingsBody({ d }: { d: Data }) {
+  const sync = useSync();
   const [toast, show] = useToast();
   const s = d.settings;
   const goal = d.goal ?? DEFAULT_GOAL;
@@ -80,8 +84,10 @@ function SettingsBody({ d }: { d: Data }) {
     } finally { setBusy(false); setPass(''); }
   }
   async function wipe() {
-    if (!confirm('Удалить все данные с этого телефона? Без резервной копии их не вернуть.')) return;
+    if (!confirm(sync.status === 'signed-out' || sync.status === 'off' ? 'Удалить все данные с этого телефона? Без резервной копии их не вернуть.' : 'Удалить данные с этого телефона? Облако отключится на нём, данные в облаке останутся.')) return;
     if (!confirm('Точно удалить всё?')) return;
+    // сначала отключаем облако, иначе синхронизация сочтёт всё удалённым и сотрёт копию в облаке
+    await signOut();
     await db.transaction('rw', TABLES.map((t) => db.table(t)), async () => { for (const t of TABLES) await db.table(t).clear(); });
     await ensureSeed();
     location.hash = '#/';
@@ -98,7 +104,7 @@ function SettingsBody({ d }: { d: Data }) {
           <div className="label" style={{ marginTop: 8 }}>Финансист (Claude API)</div>
           <label className="field"><span>Ключ API</span><input className="input" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-ant-…" /></label>
           <label className="field"><span>Модель</span><input className="input" value={model} onChange={(e) => setModel(e.target.value)} autoCapitalize="off" autoCorrect="off" /></label>
-          <p className="caption" style={{ margin: 0 }}>Ключ хранится только на этом телефоне и уходит напрямую в Anthropic. Если телефон потерян — отзовите ключ в console.anthropic.com. Модель по умолчанию — {DEFAULT_MODEL}; на случай отказа модели включён серверный запасной вариант.</p>
+          <p className="caption" style={{ margin: 0 }}>Ключ хранится на телефоне (и в облаке — зашифрованным, если оно подключено) и уходит напрямую в Anthropic. Если телефон потерян — отзовите ключ в console.anthropic.com. Модель по умолчанию — {DEFAULT_MODEL}; на случай отказа модели включён серверный запасной вариант.</p>
           <button className="btn small" onClick={saveMain}>Сохранить</button>
         </section>
 
@@ -126,9 +132,15 @@ function SettingsBody({ d }: { d: Data }) {
           <button className="btn small" disabled={structSum !== 100} onClick={saveTargets}>Сохранить цели</button>
         </section>
 
+        <Link className="card" to="/sync" style={{ gap: 4 }}>
+          <div className="label">Облако</div>
+          <div style={{ fontWeight: 700 }}>{SYNC_LABEL[sync.status]}{sync.email ? ` · ${sync.email}` : ''}</div>
+          <div className="muted" style={{ fontSize: 14 }}>{sync.status === 'signed-out' ? 'Копия всех данных в Supabase, зашифрованная вашим паролем. Новый телефон — войти, и всё на месте.' : sync.error ?? 'Изменения копируются в Supabase автоматически.'}</div>
+        </Link>
+
         <section className="card">
           <div className="label">Резервная копия</div>
-          <div className="muted" style={{ fontSize: 14 }}>Данные живут только на этом iPhone. Сохраняйте зашифрованную копию в Файлы → iCloud Drive.{s.lastBackupAt ? ` Последняя: ${fmtDate(s.lastBackupAt.slice(0, 10))}.` : ' Копий ещё не было.'}</div>
+          <div className="muted" style={{ fontSize: 14 }}>{sync.status === 'idle' || sync.status === 'syncing' || sync.status === 'offline' ? 'Данные уже в облаке. Файл-копия — дополнительная страховка.' : 'Без облака данные живут только на этом iPhone.'} Сохраняйте зашифрованную копию в Файлы → iCloud Drive.{s.lastBackupAt ? ` Последняя: ${fmtDate(s.lastBackupAt.slice(0, 10))}.` : ' Копий ещё не было.'}</div>
           <div className="btn-row">
             <button className="btn small" onClick={() => setSheet('export')}>Сохранить копию</button>
             <button className="btn ghost small" onClick={() => setSheet('import')}>Восстановить</button>

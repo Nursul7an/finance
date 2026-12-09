@@ -9,6 +9,7 @@ import './styles.css';
 import App from './App';
 import { ensureSeed } from './db/db';
 import { takeSnapshot } from './db/repo';
+import { startSync } from './sync';
 
 registerSW({ immediate: true });
 
@@ -20,4 +21,5 @@ ensureSeed()
   .catch((e) => console.error('init', e))
   .finally(() => {
     createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+    void startSync();
   });

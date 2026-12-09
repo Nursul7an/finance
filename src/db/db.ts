@@ -5,6 +5,17 @@ import type {
 import { rateToInt } from '../lib/money';
 
 export interface Meta { key: string; value: unknown }
+/** Только на этом устройстве, не синхронизируется: курсор, ключ шифрования, сессия синхронизации */
+export interface Local { key: string; value: unknown }
+/** Что уже отправлено на сервер: отпечаток записи по ключу «таблица/id» */
+export interface SyncState { k: string; h: string }
+
+/** Таблицы, которые копируются на сервер. queue (фото в очереди) остаётся на устройстве. */
+export const SYNC_TABLES = ['wallets', 'transactions', 'categories', 'businesses', 'assets', 'valuations', 'debts', 'snapshots', 'chat', 'reviews', 'meta'] as const;
+export type SyncTable = (typeof SYNC_TABLES)[number];
+/** Таблицы с числовым id: новые id случайные, чтобы записи с двух устройств не совпали */
+const NUMERIC_ID = ['wallets', 'transactions', 'categories', 'businesses', 'assets', 'valuations', 'debts', 'chat'] as const;
+export const newId = () => 1_000_000_000 + Math.floor(Math.random() * 8_000_000_000_000_000);
 
 export class FinanceDB extends Dexie {
   wallets!: EntityTable<Wallet, 'id'>;
@@ -19,6 +30,8 @@ export class FinanceDB extends Dexie {
   reviews!: EntityTable<Review, 'month'>;
   queue!: EntityTable<QueueItem, 'id'>;
   meta!: EntityTable<Meta, 'key'>;
+  local!: EntityTable<Local, 'key'>;
+  syncstate!: EntityTable<SyncState, 'k'>;
 
   constructor(name = 'finance') {
     super(name);
@@ -36,6 +49,13 @@ export class FinanceDB extends Dexie {
       queue: '++id, status, createdAt',
       meta: 'key',
     });
+    this.version(2).stores({ local: 'key', syncstate: 'k' });
+    for (const t of NUMERIC_ID) {
+      this.table(t).hook('creating', (key, obj: { id?: number }) => {
+        if (key == null && obj.id == null) { obj.id = newId(); return obj.id; }
+        return undefined;
+      });
+    }
   }
 }
 

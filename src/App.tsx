@@ -13,6 +13,7 @@ import Wallets, { WalletForm } from './screens/Wallets';
 import Assets, { AssetForm } from './screens/Assets';
 import Settings, { SadaqaScreen } from './screens/Settings';
 import CapitalScreen from './screens/Capital';
+import SyncScreen from './screens/Sync';
 import { processQueue } from './lib/queue';
 
 function ScrollTop() {
@@ -60,6 +61,7 @@ export default function App() {
           <Route path="/assets/new" element={<AssetForm />} />
           <Route path="/assets/:id" element={<AssetForm />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/sync" element={<SyncScreen />} />
           <Route path="/sadaqa" element={<SadaqaScreen />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
