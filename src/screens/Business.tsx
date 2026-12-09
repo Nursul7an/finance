@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { businessStats, flows, monthRange, type Data } from '../engine';
+import { businessStats, debtRemaining, flows, monthRange, type Data } from '../engine';
 import { Bars, Money, MetricView, Pct, Segmented, TabBar, TopBar, KV, Hidden, useToast } from '../ui/components';
 import { IconChevron, IconPlus, IconBriefcase } from '../ui/icons';
 import { useData } from '../ui/useData';
@@ -109,6 +109,18 @@ function Detail({ d, b, period, setPeriod }: { d: Data; b: Business; period: Per
           <KV k="Прибыль" v={<span className={f.profit >= 0 ? 'pos' : 'neg'}><Money v={f.profit} bare /></span>} />
         </section>
         <Bars values={s.history.map((h) => h.profit)} labels={s.history.map((h) => monthShort(h.month))} />
+        {(() => {
+          const own = d.debts.filter((x) => !x.closed && x.scope === 'business' && x.businessId === b.id);
+          if (!own.length) return null;
+          const owe = own.filter((x) => x.direction === 'i_owe').reduce((s, x) => s + toKgs(debtRemaining(x, d.txs, d.settings.rate), x.currency, d.settings.rate), 0);
+          const owed = own.filter((x) => x.direction === 'owed_to_me').reduce((s, x) => s + toKgs(debtRemaining(x, d.txs, d.settings.rate), x.currency, d.settings.rate), 0);
+          return (
+            <section className="card" style={{ gap: 0, paddingTop: 4, paddingBottom: 4 }}>
+              {owe > 0 && <KV k="Долги бизнеса" v={<Money v={-owe} bare />} to="/debts" />}
+              {owed > 0 && <KV k="Бизнесу должны" v={<Money v={owed} bare />} to="/debts" />}
+            </section>
+          );
+        })()}
         {f.revenue === 0 && f.expenses === 0 && <p className="caption">Операций бизнеса за период нет. Добавьте выручку и расходы с пометкой «Бизнес · {b.name}».</p>}
       </main>
       <div className="bottom-actions">

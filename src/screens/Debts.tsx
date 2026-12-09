@@ -22,6 +22,9 @@ export default function Debts() {
   const list = d.debts.filter((v) => v.direction === dir && (showClosed ? v.closed : !v.closed));
   const total = open(dir).reduce((s, v) => s + toKgs(debtRemaining(v, d.txs, rate), v.currency, rate), 0);
   const load = debtLoad(capital(d));
+  const bizName = (id?: number) => d.businesses.find((b) => b.id === id)?.name ?? '?';
+  const forLabel = (v: Debt) => (v.scope === 'business' ? `Бизнес · ${bizName(v.businessId)}` : 'Личное');
+  const bizTotal = open(dir).filter((v) => v.scope === 'business').reduce((s, v) => s + toKgs(debtRemaining(v, d.txs, rate), v.currency, rate), 0);
   return (
     <div className="screen">
       <TopBar title="Долги" back />
@@ -32,6 +35,7 @@ export default function Debts() {
           <div>
             <div className="label">{dir === 'i_owe' ? 'Всего я должен' : 'Всего мне должны'}</div>
             <div className="display"><Money v={total} bare /> <span className="muted" style={{ fontSize: 18 }}>сом</span></div>
+            {bizTotal > 0 && <div className="caption" style={{ fontSize: 13 }}>на бизнес <Money v={bizTotal} /> · личное <Money v={total - bizTotal} /></div>}
           </div>
           {dir === 'i_owe' && <div style={{ textAlign: 'right' }}><div className="caption" style={{ fontSize: 13 }}>Нагрузка</div><div className={load != null && load > 0.3 ? 'acc' : 'pos'} style={{ fontWeight: 800, fontSize: 20 }}><Pct v={load} digits={0} /> капитала</div></div>}
         </div>
@@ -44,7 +48,7 @@ export default function Debts() {
                 <div style={{ fontWeight: 800, fontSize: 18 }}>{v.counterparty}</div>
                 <span className="badge outline">без %</span>
               </div>
-              <div className="caption" style={{ fontSize: 13 }}>{[v.purpose, v.dueDate ? `вернуть до ${fmtDayMonth(v.dueDate)}` : null, v.monthly ? 'платёж каждый месяц' : null].filter(Boolean).join(' · ') || 'без срока'}</div>
+              <div className="caption" style={{ fontSize: 13 }}>{[forLabel(v), v.purpose, v.dueDate ? `вернуть до ${fmtDayMonth(v.dueDate)}` : null, v.monthly ? 'платёж каждый месяц' : null].filter(Boolean).join(' · ') || 'без срока'}</div>
               <ProgressBar ratio={ratio} />
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span className="muted">Возвращено <Pct v={ratio} digits={0} /></span>
@@ -85,7 +89,9 @@ export function DebtDetail() {
           <KV k="Сумма" v={<Money v={debt.amount} cur={debt.currency} />} />
           <KV k="Осталось" v={<Money v={rem} cur={debt.currency} />} />
           <KV k="Срок" v={debt.dueDate ? fmtDate(debt.dueDate) : 'без срока'} />
-          {debt.purpose && <KV k="За что" v={debt.purpose} />}
+          <KV k={debt.direction === 'i_owe' ? 'Кто дал' : 'Кому дал'} v={debt.counterparty} />
+          <KV k={debt.direction === 'i_owe' ? 'На что' : 'Чьи деньги'} v={debt.scope === 'business' ? `Бизнес · ${d.businesses.find((b) => b.id === debt.businessId)?.name ?? '?'}` : 'Личное'} />
+          {debt.purpose && <KV k="Заметка" v={debt.purpose} />}
           <KV k="Проценты" v={<span className="pos">нет</span>} />
         </section>
         <div className="section-title">История</div>
@@ -116,7 +122,7 @@ export function DebtForm() {
   return <DebtFormBody d={d} existing={existing} />;
 }
 
-function DebtFormBody({ existing }: { d: Data; existing?: Debt }) {
+function DebtFormBody({ d, existing }: { d: Data; existing?: Debt }) {
   const nav = useNavigate();
   const [params] = useSearchParams();
   const [direction, setDirection] = useState<Dir>(existing?.direction ?? (params.get('dir') as Dir) ?? 'i_owe');
@@ -126,12 +132,16 @@ function DebtFormBody({ existing }: { d: Data; existing?: Debt }) {
   const [currency, setCurrency] = useState<Currency>(existing?.currency ?? 'KGS');
   const [dueDate, setDueDate] = useState(existing?.dueDate ?? '');
   const [monthly, setMonthly] = useState(existing?.monthly ?? false);
+  const [owner, setOwner] = useState(existing?.scope === 'business' ? `b${existing.businessId}` : params.get('biz') ? `b${params.get('biz')}` : 'personal');
   const a = parseAmountInput(amount);
   const valid = counterparty.trim() && a && a > 0;
 
   async function save() {
     if (!valid) return;
-    const data = { direction, counterparty: counterparty.trim(), purpose: purpose.trim() || undefined, amount: a!, currency, dueDate: dueDate || undefined, monthly };
+    const data = {
+      direction, counterparty: counterparty.trim(), purpose: purpose.trim() || undefined, amount: a!, currency, dueDate: dueDate || undefined, monthly,
+      scope: owner === 'personal' ? 'personal' as const : 'business' as const, businessId: owner === 'personal' ? undefined : Number(owner.slice(1)),
+    };
     if (existing) await db.debts.update(existing.id!, data);
     else await db.debts.add({ ...data, createdAt: isoDate() } as Debt);
     nav(-1);
@@ -148,8 +158,14 @@ function DebtFormBody({ existing }: { d: Data; existing?: Debt }) {
       <TopBar title={existing ? 'Изменить долг' : 'Новый долг'} back eye={false} />
       <main className="content">
         <Segmented<Dir> value={direction} onChange={setDirection} label="Направление" options={[{ value: 'i_owe', label: 'Я должен' }, { value: 'owed_to_me', label: 'Мне должны' }]} />
-        <label className="field"><span>{direction === 'i_owe' ? 'Кому я должен' : 'Кто мне должен'}</span><input className="input" value={counterparty} onChange={(e) => setCounterparty(e.target.value)} /></label>
-        <label className="field"><span>За что</span><input className="input" value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="необязательно" /></label>
+        <label className="field"><span>{direction === 'i_owe' ? 'Кто дал в долг' : 'Кому я дал'}</span><input className="input" value={counterparty} onChange={(e) => setCounterparty(e.target.value)} placeholder="Имя" /></label>
+        <label className="field"><span>{direction === 'i_owe' ? 'На что пошли деньги' : 'Чьи деньги дал'}</span>
+          <select className="input" value={owner} onChange={(e) => setOwner(e.target.value)}>
+            <option value="personal">Личное — семья, дом, личные траты</option>
+            {d.businesses.filter((b) => b.status !== 'closed' || `b${b.id}` === owner).map((b) => <option key={b.id} value={`b${b.id}`}>Бизнес · {b.name}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>Заметка</span><input className="input" value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="например, ремонт кофейни" /></label>
         <Segmented<Currency> value={currency} onChange={setCurrency} label="Валюта" options={[{ value: 'KGS', label: 'Сом' }, { value: 'USD', label: 'Доллар' }]} />
         <label className="field"><span>Сумма долга</span><input className="input big" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" /></label>
         <label className="field"><span>Вернуть до</span><input className="input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} style={{ colorScheme: 'dark' }} /></label>

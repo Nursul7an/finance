@@ -96,6 +96,7 @@ export function debtFacts(d: Data) {
   return d.debts.filter((x) => !x.closed).map((x, i) => ({
     контрагент: `Контрагент ${i + 1}`, направление: x.direction === 'i_owe' ? 'я должен' : 'мне должны',
     сумма: som(x.amount), остаток: som(debtRemaining(x, d.txs, d.settings.rate)), валюта: x.currency,
+    на_что: x.scope === 'business' ? `бизнес ${d.businesses.find((b) => b.id === x.businessId)?.name ?? ''}`.trim() : 'личное',
     срок: x.dueDate ?? null, ежемесячный_платёж: !!x.monthly, проценты: 'нет (беспроцентный)',
   }));
 }

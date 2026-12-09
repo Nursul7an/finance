@@ -122,6 +122,9 @@ export interface Debt {
   currency: Currency;
   dueDate?: string;
   monthly?: boolean; // платёж каждый месяц
+  /** На что пошли деньги (я должен) или чьи деньги дал (мне должны): личное или бизнес */
+  scope?: Scope;
+  businessId?: number;
   createdAt: string;
   closed?: boolean;
 }

@@ -10,6 +10,13 @@ import { fmtNum, parseAmountInput } from '../lib/money';
 import type { Currency, Scope, StructureClass, Wallet } from '../db/types';
 
 const KIND = { cash: 'Наличные', card: 'Карта', account: 'Счёт' } as const;
+const ROLE_HINT: Record<StructureClass, string> = {
+  liquidity: 'На каждый день: кошелёк, зарплатная карта.',
+  savings: 'Отложенные деньги: подушка, накопления в $. Перевод сюда — «отложено», не расход.',
+  investments: 'Деньги, которые ждут вложения: на покупку доли, недвижимости, сукук.',
+  business: 'Деньги бизнеса.',
+};
+
 export const STRUCT_LABEL: Record<StructureClass, string> = { business: 'Бизнес', savings: 'Сбережения', investments: 'Инвестиции', liquidity: 'Ликвидность (повседневные деньги)' };
 
 export default function Wallets() {
@@ -116,15 +123,17 @@ function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
             <option value="personal">Личный</option>
             {d.businesses.map((b) => <option key={b.id} value={`b${b.id}`}>Бизнес · {b.name}</option>)}
           </select>
+          <span className="caption">{owner === 'personal' ? 'Ваши деньги: траты отсюда — личные расходы.' : 'Касса или счёт бизнеса: выручка и расходы отсюда идут в прибыль бизнеса.'}</span>
         </label>
         {owner === 'personal' && (
-          <label className="field"><span>Роль в структуре капитала</span>
+          <label className="field"><span>Для чего эти деньги</span>
             <select className="input" value={structure} onChange={(e) => setStructure(e.target.value as StructureClass)}>
               {(['liquidity', 'savings', 'investments'] as StructureClass[]).map((k) => <option key={k} value={k}>{STRUCT_LABEL[k]}</option>)}
             </select>
+            <span className="caption">{ROLE_HINT[structure]}</span>
           </label>
         )}
-        <label className="switch"><span>Ликвидный — можно потратить сразу</span><input type="checkbox" checked={liquid} onChange={(e) => setLiquid(e.target.checked)} /></label>
+        <label className="switch"><span>Можно потратить сразу<span className="caption" style={{ display: 'block' }}>Входит в подушку безопасности. Снимите для вклада, который нельзя забрать быстро.</span></span><input type="checkbox" checked={liquid} onChange={(e) => setLiquid(e.target.checked)} /></label>
         <label className="field"><span>{existing ? 'Начальный остаток' : 'Остаток сейчас'}, {currency === 'KGS' ? 'сом' : '$'}</span><input className="input big" inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0" /></label>
         {existing && <p className="caption">Текущий остаток = начальный + все операции по счёту.</p>}
         {existing && <button className="btn danger small" onClick={remove}>{used ? (existing.archived ? 'Вернуть из скрытых' : 'Скрыть счёт') : 'Удалить счёт'}</button>}

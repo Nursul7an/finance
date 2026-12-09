@@ -75,6 +75,7 @@ function AddForm({ d }: { d: Data }) {
   const [debtId, setDebtId] = useState<number | undefined>(params.get('debt') ? Number(params.get('debt')) : undefined);
   const [counterparty, setCounterparty] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [debtFor, setDebtFor] = useState<string | null>(null); // 'personal' | 'b<id>'; null — по счёту
   const [source, setSource] = useState<Transaction['source']>('manual');
   const [confidence, setConfidence] = useState<number | undefined>();
   const [aiFilled, setAiFilled] = useState(false);
@@ -84,7 +85,7 @@ function AddForm({ d }: { d: Data }) {
   const [failReason, setFailReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
-  const [picker, setPicker] = useState<null | 'category' | 'scope' | 'wallet' | 'to' | 'date' | 'kind' | 'debt'>(null);
+  const [picker, setPicker] = useState<null | 'category' | 'scope' | 'wallet' | 'to' | 'date' | 'kind' | 'debt' | 'debtFor'>(null);
 
   const isAsset = !!editing && editing.type.startsWith('asset');
   const type: TxType = isAsset ? editing!.type : main === 'debt' ? debtMode : main;
@@ -246,6 +247,9 @@ function AddForm({ d }: { d: Data }) {
 
   const openDebts = d.debts.filter((x) => !x.closed && (debtMode === 'debt_repay' ? x.direction === 'i_owe' : x.direction === 'owed_to_me'));
   const needsNewDebt = main === 'debt' && (debtMode === 'debt_take' || debtMode === 'debt_give');
+  // по умолчанию долг относится к тому, чей счёт: касса бизнеса → бизнес
+  const debtForValue = debtFor ?? (wallet?.scope === 'business' && wallet.businessId != null ? `b${wallet.businessId}` : 'personal');
+  const debtForLabel = debtForValue === 'personal' ? 'Личное' : `Бизнес · ${d.businesses.find((b) => `b${b.id}` === debtForValue)?.name ?? '?'}`;
   const valid = !!amount && amount > 0 && !!wallet
     && (main !== 'transfer' || (!!toWallet && toWallet.id !== wallet.id))
     && (!needsNewDebt || !!counterparty.trim())
@@ -281,6 +285,8 @@ function AddForm({ d }: { d: Data }) {
         await addDebtWithMoney({
           direction: type === 'debt_take' ? 'i_owe' : 'owed_to_me', counterparty: counterparty.trim(), purpose: note.trim() || undefined,
           amount, currency: wallet.currency, dueDate: dueDate || undefined,
+          scope: debtForValue === 'personal' ? 'personal' : 'business',
+          businessId: debtForValue === 'personal' ? undefined : Number(debtForValue.slice(1)),
         }, base);
       } else {
         await addTransaction({ ...base, debtId: main === 'debt' ? debtId : undefined });
@@ -415,12 +421,13 @@ function AddForm({ d }: { d: Data }) {
 
           {main === 'debt' && (needsNewDebt ? (
             <>
-              <label className="kv"><span className="k">{debtMode === 'debt_take' ? 'У кого' : 'Кому'}</span>
+              <label className="kv"><span className="k">{debtMode === 'debt_take' ? 'Кто дал' : 'Кому дал'}</span>
                 <input value={counterparty} onChange={(e) => setCounterparty(e.target.value)} placeholder="Имя"
                   style={{ background: 'none', border: 0, outline: 'none', textAlign: 'right', fontWeight: 700, fontSize: 15, width: 170 }} /></label>
               <label className="kv"><span className="k">Вернуть до</span>
                 <input type="date" value={dueDate} min={date} onChange={(e) => setDueDate(e.target.value)}
                   style={{ background: 'none', border: 0, outline: 'none', textAlign: 'right', fontWeight: 700, fontSize: 15, colorScheme: 'dark' }} /></label>
+              <KV k={debtMode === 'debt_take' ? 'На что' : 'Чьи деньги'} v={debtForLabel} onClick={() => setPicker('debtFor')} />
             </>
           ) : (
             <KV k="Долг" v={debt ? debt.counterparty : openDebts.length ? 'Выбрать' : 'Нет открытых'} onClick={() => setPicker('debt')} />
@@ -443,7 +450,9 @@ function AddForm({ d }: { d: Data }) {
 
         {main === 'expense' && categoryId === sadaqa?.id && <p className="caption">Садака учитывается в плане месяца.</p>}
         {main === 'transfer' && <p className="caption">Перевод между своими счетами — не доход и не расход. Перевод с личного счёта на счёт бизнеса — взнос, обратно — изъятие.</p>}
-        {main === 'debt' && <p className="caption">Только беспроцентные долги (кард хасан).</p>}
+        {main === 'debt' && <p className="caption">{needsNewDebt
+          ? `Сумма — сколько ${debtMode === 'debt_take' ? 'вам дали' : 'вы дали'}. Счёт — куда ${debtMode === 'debt_take' ? 'пришли' : 'откуда ушли'} деньги. Только беспроцентные долги (кард хасан).`
+          : 'Только беспроцентные долги (кард хасан).'}</p>}
         {editing && <button className="btn danger small" onClick={remove}>Удалить операцию</button>}
       </main>
 
@@ -469,6 +478,8 @@ function AddForm({ d }: { d: Data }) {
         options={activeWallets.map((w) => ({ value: w.id!, label: walletLabel(w), sub: w.scope === 'business' ? `Бизнес · ${d.businesses.find((b) => b.id === w.businessId)?.name ?? ''}` : 'Личное' }))} onPick={touch(setWalletId)} />
       <Picker open={picker === 'to'} onClose={() => setPicker(null)} title="Куда" value={toWalletId}
         options={activeWallets.filter((w) => w.id !== walletId).map((w) => ({ value: w.id!, label: walletLabel(w), sub: w.scope === 'business' ? 'Бизнес' : 'Личное' }))} onPick={touch(setToWalletId)} />
+      <Picker open={picker === 'debtFor'} onClose={() => setPicker(null)} title={debtMode === 'debt_take' ? 'На что пошли деньги' : 'Чьи деньги дали'} value={debtForValue}
+        options={scopeOptions.map((o) => ({ ...o, sub: o.value === 'personal' ? 'семья, дом, личные траты' : 'долг бизнеса — виден в его деталях' }))} onPick={touch(setDebtFor)} />
       <Picker open={picker === 'debt'} onClose={() => setPicker(null)} title="Долг" value={debtId}
         options={openDebts.map((x) => ({ value: x.id!, label: x.counterparty, sub: x.purpose }))} onPick={touch(setDebtId)} />
       <DatePickerSheet open={picker === 'date'} value={date} onClose={() => setPicker(null)} onPick={touch(setDate)} />
