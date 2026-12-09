@@ -196,6 +196,17 @@ describe('цель', () => {
     expect(g.monthlyNeedUsd).toBe(Math.round(200_000_00 / 49));
     expect(g.paceUsdPerMonth.need).toBe(true);
   });
+  it('жильё и машина не входят в цель; старый снимок без working пересчитывается', () => {
+    const goal = { targetUsd: 250_000_00, year: 2030, passiveTargetUsd: 2_000_00, savingsRateTarget: 0.7,
+      structure: { business: 60, savings: 15, investments: 15, liquidity: 10 }, expectedRealReturn: 0 };
+    const home = K(8_750_000); // $100k
+    const snaps = [{ date: '2026-10-09', capital: K(4_375_000) + home, rate: RATE }];
+    const g = goalProgress(K(4_375_000), goal, settings, snaps, '2026-12-08', home);
+    expect(g.currentUsd).toBe(50_000_00);
+    const pace = g.paceUsdPerMonth;
+    expect(pace.need).toBe(false);
+    if (!pace.need) expect(pace.value).toBeCloseTo(0, 6);
+  });
 });
 
 describe('предупреждения', () => {

@@ -27,7 +27,7 @@ function GoalForm({ d }: { d: Data }) {
   const targetUsd = parseAmountInput(target) ?? 0;
   const today = isoDate();
   const c = useMemo(() => capital(d), [d]);
-  const g = useMemo(() => goalProgress(c.net, { ...goal, targetUsd, year }, d.settings, d.snapshots, today), [c.net, goal, targetUsd, year, d.settings, d.snapshots, today]);
+  const g = useMemo(() => goalProgress(c.net - c.personalUse, { ...goal, targetUsd, year }, d.settings, d.snapshots, today, c.personalUse), [c.net, c.personalUse, goal, targetUsd, year, d.settings, d.snapshots, today]);
 
   async function save() {
     if (targetUsd <= 0) return;
@@ -51,12 +51,12 @@ function GoalForm({ d }: { d: Data }) {
         </div>
         <PathChart currentUsd={g.currentUsd} targetUsd={targetUsd} months={g.monthsLeft} pace={g.paceUsdPerMonth.need ? null : g.paceUsdPerMonth.value} />
         <section className="card" style={{ gap: 0, paddingTop: 4, paddingBottom: 4 }}>
-          <KV k="Сейчас" v={<Hidden dots="••• $">{fmtMoney(g.currentUsd, 'USD')}</Hidden>} />
+          <KV k={c.personalUse > 0 ? 'Сейчас, без жилья и машины' : 'Сейчас'} v={<Hidden dots="••• $">{fmtMoney(g.currentUsd, 'USD')}</Hidden>} />
           <KV k="Откладывать в месяц" v={<Hidden dots="••• $">{fmtMoney(g.monthlyNeedUsd, 'USD')}</Hidden>} />
           <KV k="Нужна доходность после инфляции" v={g.requiredReturn == null ? '—' : <Hidden dots="••% в год">{`${fmtDec(g.requiredReturn * 100)}%/год`}</Hidden>} />
           <KV k="При текущем темпе цель будет в" v={g.paceUsdPerMonth.need ? <span className="muted" style={{ fontWeight: 600, fontSize: 13 }}>нужно {g.paceUsdPerMonth.days} дн.</span> : g.etaYear ? <span className="acc">{g.etaYear}</span> : <span className="muted">капитал не растёт</span>} />
         </section>
-        <p className="caption">«Нужна доходность» — если не откладывать, а только вкладывать текущий капитал. Капитал считается в долларах по курсу {fmtDec(d.settings.rate / 10_000, 2)}. Инфляция учтена: {fmtDec(d.settings.inflation * 100)}% в год. Расчёт приложения, не ИИ.</p>
+        <p className="caption">«Нужна доходность» — если не откладывать, а только вкладывать текущий капитал. Капитал считается в долларах по курсу {fmtDec(d.settings.rate / 10_000, 2)}. Инфляция учтена: {fmtDec(d.settings.inflation * 100)}% в год. Своё жильё и машина (имущество с отметкой «для жизни») в цель не входят — они остаются в общем капитале. Расчёт приложения, не ИИ.</p>
       </main>
       <div className="bottom-actions"><button className="btn" disabled={targetUsd <= 0} onClick={save}>Сохранить цель</button></div>
     </div>

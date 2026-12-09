@@ -416,7 +416,9 @@ export function monthsUntil(today: string, year: number): number {
   return Math.max(1, (year - t.getFullYear()) * 12 + (12 - (t.getMonth() + 1)) + 1);
 }
 
-export function goalProgress(net: number, goal: Goal, settings: Settings, snapshots: Snapshot[], today: string): GoalProgress {
+/** Цель считается от капитала без вещей «для жизни» (своё жильё, своя машина): они не растут и не продаются ради цели.
+ *  personalUseNow — их стоимость сейчас; нужна для старых снимков, где working ещё не записан. */
+export function goalProgress(net: number, goal: Goal, settings: Settings, snapshots: Snapshot[], today: string, personalUseNow = 0): GoalProgress {
   const rate = settings.rate;
   const currentUsd = toUsd(net, rate);
   const n = monthsUntil(today, goal.year);
@@ -442,7 +444,7 @@ export function goalProgress(net: number, goal: Goal, settings: Settings, snapsh
     const age = sorted[0] ? daysBetween(sorted[0].date, today) : 0;
     paceUsdPerMonth = needDays(28 - age);
   } else {
-    const baseUsd = toUsd(base.capital, base.rate || rate);
+    const baseUsd = toUsd(base.working ?? base.capital - personalUseNow, base.rate || rate);
     const pace = ((currentUsd - baseUsd) / daysBetween(base.date, today)) * DAYS_IN_MONTH;
     paceUsdPerMonth = ok(pace);
     if (gap <= 0) etaYear = parseIso(today).getFullYear();
@@ -578,6 +580,6 @@ export function summarize(d: Data, today = isoDate(), month = monthKey(parseIso(
     growthMonth: realGrowth(d.snapshots, c.net, today, d.settings.inflation, 31),
     growthYear: realGrowth(d.snapshots, c.net, today, d.settings.inflation, 365),
     sadaqa: sadaqaFact(d, month),
-    goal: d.goal ? goalProgress(c.net, d.goal, d.settings, d.snapshots, today) : null,
+    goal: d.goal ? goalProgress(c.net - c.personalUse, d.goal, d.settings, d.snapshots, today, c.personalUse) : null,
   };
 }

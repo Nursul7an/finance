@@ -132,6 +132,8 @@ export interface Debt {
 export interface Snapshot {
   date: string; // YYYY-MM-DD, первичный ключ
   capital: number; // KGS минимальные единицы
+  /** Капитал без вещей «для жизни» (своё жильё, своя машина) — база цели */
+  working?: number;
   rate: number;
 }
 

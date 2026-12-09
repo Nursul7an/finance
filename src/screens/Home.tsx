@@ -71,7 +71,7 @@ function HomeReady({ d }: { d: Data }) {
               <span style={{ fontWeight: 700 }}><Money v={d.goal.targetUsd} cur="USD" bare /> $</span>
             </div>
             <ProgressBar ratio={s.goal.progress} />
-            <div className="num muted" style={{ fontSize: 13 }}>Пройдено <Pct v={s.goal.progress} digits={0} /> · срок {d.goal.year}</div>
+            <div className="num muted" style={{ fontSize: 13 }}>Пройдено <Pct v={s.goal.progress} digits={0} /> · срок {d.goal.year}{s.capital.personalUse > 0 ? ' · без жилья и машины' : ''}</div>
           </Link>
         )}
 

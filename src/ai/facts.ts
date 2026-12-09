@@ -39,7 +39,7 @@ export function summaryFacts(d: Data, today = isoDate()) {
     пассив_от_цели_проц: metric(s.passiveToTarget, (v) => pct(v)!),
     садака_месяц: { план: som(s.sadaqa.plan), факт: som(s.sadaqa.fact), выполнено_проц: pct(s.sadaqa.ratio) },
     цель: s.goal && d.goal && {
-      цель_usd: Math.round(d.goal.targetUsd / 100), год: d.goal.year, пройдено_проц: pct(s.goal.progress),
+      цель_usd: Math.round(d.goal.targetUsd / 100), год: d.goal.year, база: 'капитал без жилья и машины для жизни', пройдено_проц: pct(s.goal.progress),
       откладывать_в_месяц_usd: Math.round(s.goal.monthlyNeedUsd / 100),
       темп_usd_в_месяц: s.goal.paceUsdPerMonth.need ? { нужно_дней_данных: s.goal.paceUsdPerMonth.days } : Math.round(s.goal.paceUsdPerMonth.value / 100),
       при_текущем_темпе_год: s.goal.etaYear,

@@ -38,7 +38,7 @@ export async function takeSnapshot(): Promise<void> {
   const d = await loadData();
   if (!d.settings.onboarded && d.wallets.length === 0) return;
   const c = capital(d);
-  await db.snapshots.put({ date: isoDate(), capital: c.net, rate: d.settings.rate });
+  await db.snapshots.put({ date: isoDate(), capital: c.net, working: c.net - c.personalUse, rate: d.settings.rate });
 }
 
 export async function addTransaction(tx: Omit<Transaction, 'id' | 'createdAt'>): Promise<number> {
