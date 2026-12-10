@@ -493,8 +493,10 @@ function AddForm({ d }: { d: Data }) {
       <Picker open={picker === 'kind'} onClose={() => setPicker(null)} title="Тип дохода" value={incomeKind}
         options={(Object.keys(INCOME_KIND) as IncomeKind[]).map((k) => ({ value: k, label: INCOME_KIND[k], sub: KIND_HINT[k] }))} onPick={touch(setIncomeKind)} />
       <Picker open={picker === 'wallet'} onClose={() => setPicker(null)} title="Счёт" value={walletId}
+        footer={<button className="btn ghost small" onClick={() => nav('/wallets/new')}>+ Новый счёт</button>}
         options={activeWallets.map((w) => ({ value: w.id!, label: walletLabel(w), sub: w.scope === 'business' ? `Бизнес · ${d.businesses.find((b) => b.id === w.businessId)?.name ?? ''}` : 'Личное' }))} onPick={touch(setWalletId)} />
       <Picker open={picker === 'to'} onClose={() => setPicker(null)} title="Куда" value={toWalletId}
+        footer={<button className="btn ghost small" onClick={() => nav('/wallets/new')}>+ Новый счёт</button>}
         options={activeWallets.filter((w) => w.id !== walletId).map((w) => ({ value: w.id!, label: walletLabel(w), sub: w.scope === 'business' ? 'Бизнес' : 'Личное' }))} onPick={touch(setToWalletId)} />
       <Picker open={picker === 'debtFor'} onClose={() => setPicker(null)} title={debtMode === 'debt_take' ? 'На что пошли деньги' : 'Чьи деньги дали'} value={debtForValue}
         options={scopeOptions.map((o) => ({ ...o, sub: o.value === 'personal' ? 'семья, дом, личные траты' : 'долг бизнеса — виден в его деталях' }))} onPick={touch(setDebtFor)} />
