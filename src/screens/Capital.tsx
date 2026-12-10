@@ -97,6 +97,7 @@ export default function CapitalScreen() {
           {kinds.length === 0 && <p className="muted">Пока пусто. Добавьте счета и имущество.</p>}
         </section>
 
+        <Link className="dashed" to="/wallets/new"><IconPlus style={{ color: 'var(--accent)' }} />Счёт: наличные, карта, сбережения</Link>
         <div className="btn-row">
           <Link className="dashed" to="/assets/new?kind=home" style={{ minHeight: 52 }}><IconPlus style={{ color: 'var(--accent)' }} />Жильё</Link>
           <Link className="dashed" to="/assets/new?kind=vehicle" style={{ minHeight: 52 }}><IconPlus style={{ color: 'var(--accent)' }} />Машина</Link>

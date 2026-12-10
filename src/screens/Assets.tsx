@@ -243,6 +243,7 @@ function AssetDetail({ d, a }: { d: Data; a: Asset }) {
             {d.wallets.filter((w) => !w.archived).map((w) => <option key={w.id} value={w.id}>{w.name} · {w.currency === 'USD' ? '$' : 'сом'}</option>)}
           </select>
         </label>
+        <Link className="caption" to="/wallets/new">+ Новый счёт для этих денег</Link>
         <label className="field"><span>Сумма продажи, {sellWallet?.currency === 'USD' ? '$' : 'сом'}</span><input className="input big" inputMode="decimal" value={val} onChange={(e) => setVal(e.target.value)} /></label>
         <button className="btn" disabled={!nv || !sellWallet} onClick={sell}>Продал</button>
       </Sheet>
