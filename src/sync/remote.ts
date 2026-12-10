@@ -1,9 +1,8 @@
-/** Сервер синхронизации. Записи лежат в одной таблице records: таблица, id, шифротекст, номер изменения seq. */
+/** Сервер синхронизации. Записи лежат в одной таблице records: таблица, id, данные (jsonb), номер изменения seq. */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Vault } from './crypto';
 
-export interface RemoteRow { tbl: string; id: string; data: string | null; deleted: boolean; seq: number }
-export interface PushRow { tbl: string; id: string; data: string | null; deleted: boolean }
+export interface RemoteRow { tbl: string; id: string; data: unknown; deleted: boolean; seq: number }
+export interface PushRow { tbl: string; id: string; data: unknown; deleted: boolean }
 
 export interface Remote {
   /** Изменения после seq по порядку, не больше limit */
@@ -11,8 +10,6 @@ export interface Remote {
   push(rows: PushRow[]): Promise<void>;
   /** Есть ли на сервере хоть одна живая запись */
   hasData(): Promise<boolean>;
-  getVault(): Promise<Vault | null>;
-  putVault(v: Vault): Promise<void>;
 }
 
 export class SupabaseRemote implements Remote {
@@ -38,30 +35,17 @@ export class SupabaseRemote implements Remote {
     return (count ?? 0) > 0;
   }
 
-  async getVault(): Promise<Vault | null> {
-    const { data, error } = await this.sb.from('vault').select('salt,iter,check').maybeSingle();
-    if (error) throw error;
-    return (data as Vault | null) ?? null;
-  }
-
-  async putVault(v: Vault): Promise<void> {
-    const { error } = await this.sb.from('vault').insert({ ...v, user_id: this.userId });
-    if (error) throw error;
-  }
 }
 
 /** Сервер в памяти — для тестов: ведёт себя как таблица records с seq */
 export class MemoryRemote implements Remote {
   rows = new Map<string, RemoteRow>();
-  vault: Vault | null = null;
   private seq = 0;
   async pull(after: number, limit: number) {
     return [...this.rows.values()].filter((r) => r.seq > after).sort((a, b) => a.seq - b.seq).slice(0, limit).map((r) => ({ ...r }));
   }
   async push(rows: PushRow[]) {
-    for (const r of rows) this.rows.set(`${r.tbl}/${r.id}`, { ...r, seq: ++this.seq });
+    for (const r of rows) this.rows.set(`${r.tbl}/${r.id}`, { ...r, data: r.data == null ? null : JSON.parse(JSON.stringify(r.data)), seq: ++this.seq });
   }
   async hasData() { return [...this.rows.values()].some((r) => !r.deleted); }
-  async getVault() { return this.vault; }
-  async putVault(v: Vault) { this.vault = v; }
 }

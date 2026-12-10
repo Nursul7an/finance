@@ -13,7 +13,7 @@ import { signOut, useSync, type SyncStatus } from '../sync';
 import { UpdateCard } from '../ui/UpdateCard';
 import { diagReport } from '../lib/diag';
 
-const SYNC_LABEL: Record<SyncStatus, string> = { off: 'Не настроено', 'signed-out': 'Не подключено', 'needs-password': 'Нужен пароль', idle: 'Синхронизировано', syncing: 'Синхронизирую…', offline: 'Ждёт интернета', error: 'Ошибка синхронизации' };
+const SYNC_LABEL: Record<SyncStatus, string> = { off: 'Не настроено', 'signed-out': 'Не подключено', 'needs-link': 'Завершите подключение', idle: 'Синхронизировано', syncing: 'Синхронизирую…', offline: 'Ждёт интернета', error: 'Ошибка синхронизации' };
 import type { Currency, StructureClass } from '../db/types';
 
 export default function Settings() {
@@ -107,7 +107,7 @@ function SettingsBody({ d }: { d: Data }) {
           <div className="label" style={{ marginTop: 8 }}>Финансист (Claude API)</div>
           <label className="field"><span>Ключ API</span><input className="input" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-ant-…" /></label>
           <label className="field"><span>Модель</span><input className="input" value={model} onChange={(e) => setModel(e.target.value)} autoCapitalize="off" autoCorrect="off" /></label>
-          <p className="caption" style={{ margin: 0 }}>Ключ хранится на телефоне (и в облаке — зашифрованным, если оно подключено) и уходит напрямую в Anthropic. Если телефон потерян — отзовите ключ в console.anthropic.com. Модель по умолчанию — {DEFAULT_MODEL}; на случай отказа модели включён серверный запасной вариант.</p>
+          <p className="caption" style={{ margin: 0 }}>Ключ хранится только на этом телефоне (в облако не копируется) и уходит напрямую в Anthropic. Если телефон потерян — отзовите ключ в console.anthropic.com. Модель по умолчанию — {DEFAULT_MODEL}; на случай отказа модели включён серверный запасной вариант.</p>
           <button className="btn small" onClick={saveMain}>Сохранить</button>
         </section>
 
@@ -138,7 +138,7 @@ function SettingsBody({ d }: { d: Data }) {
         <Link className="card" to="/sync" style={{ gap: 4 }}>
           <div className="label">Облако</div>
           <div style={{ fontWeight: 700 }}>{SYNC_LABEL[sync.status]}{sync.email ? ` · ${sync.email}` : ''}</div>
-          <div className="muted" style={{ fontSize: 14 }}>{sync.status === 'signed-out' ? 'Копия всех данных в Supabase, зашифрованная вашим паролем. Новый телефон — войти, и всё на месте.' : sync.error ?? 'Изменения копируются в Supabase автоматически.'}</div>
+          <div className="muted" style={{ fontSize: 14 }}>{sync.status === 'signed-out' ? 'Копия всех данных в вашем проекте Supabase. Новый телефон — войти по коду из письма, и всё на месте.' : sync.error ?? 'Изменения копируются в Supabase автоматически.'}</div>
         </Link>
 
         <section className="card">

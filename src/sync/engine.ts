@@ -1,11 +1,12 @@
 /**
- * Синхронизация «телефон ↔ сервер». Рабочая база — на телефоне (IndexedDB), сервер — зашифрованная копия.
+ * Синхронизация «телефон ↔ сервер». Рабочая база — на телефоне (IndexedDB), сервер — копия в Supabase (jsonb, читается в панели).
+ * Ключ Claude API на сервер не уходит.
  * По состоянию, без журнала: отправляем записи, чей отпечаток изменился с прошлой отправки, и удаления
  * (записи из syncstate, которых больше нет). Забираем с сервера всё с seq больше курсора.
  * Конфликт: если запись изменена и тут, и там, побеждает телефон (он отправит свою версию следом).
  */
 import { SYNC_TABLES, type FinanceDB, type SyncTable } from '../db/db';
-import { decryptJson, encryptJson, fingerprint } from './crypto';
+import { fingerprint } from './fingerprint';
 import type { PushRow, Remote } from './remote';
 
 const keyOf = (t: SyncTable, id: unknown) => `${t}/${id}`;
@@ -15,6 +16,16 @@ const parseId = (t: SyncTable, id: string): string | number => (pkOf(t) === 'id'
 const LOCAL_META = new Set(['alert', 'alerts-seen']);
 
 export interface SyncResult { pulled: number; pushed: number }
+
+/** Что из записи уходит на сервер: настройки — без ключа API */
+function forServer(t: SyncTable, rec: unknown): unknown {
+  const r = rec as { key?: string; value?: Record<string, unknown> };
+  if (t === 'meta' && r.key === 'settings' && r.value && 'apiKey' in r.value) {
+    const { apiKey: _drop, ...rest } = r.value; // eslint-disable-line @typescript-eslint/no-unused-vars
+    return { ...r, value: rest };
+  }
+  return rec;
+}
 
 async function localDirty(db: FinanceDB) {
   const known = new Map((await db.syncstate.toArray()).map((s) => [s.k, s.h]));
@@ -27,8 +38,9 @@ async function localDirty(db: FinanceDB) {
       if (t === 'meta' && LOCAL_META.has(id)) continue;
       const k = keyOf(t, id);
       present.add(k);
-      const h = fingerprint(JSON.stringify(rec));
-      if (known.get(k) !== h) changed.push({ t, id, rec, h });
+      const out = forServer(t, rec);
+      const h = fingerprint(JSON.stringify(out));
+      if (known.get(k) !== h) changed.push({ t, id, rec: out, h });
     }
   }
   const removed = [...known.keys()].filter((k) => !present.has(k));
@@ -39,7 +51,7 @@ export async function getCursor(db: FinanceDB): Promise<number> {
   return ((await db.local.get('cursor'))?.value as number | undefined) ?? 0;
 }
 
-export async function syncOnce(db: FinanceDB, remote: Remote, key: CryptoKey): Promise<SyncResult> {
+export async function syncOnce(db: FinanceDB, remote: Remote): Promise<SyncResult> {
   // 1. что изменилось на телефоне — до того, как примем чужое
   const before = await localDirty(db);
   const dirtyKeys = new Set([...before.changed.map((c) => keyOf(c.t, c.id)), ...before.removed]);
@@ -50,7 +62,7 @@ export async function syncOnce(db: FinanceDB, remote: Remote, key: CryptoKey): P
   for (;;) {
     const rows = await remote.pull(cursor, 500);
     if (!rows.length) break;
-    const decoded = await Promise.all(rows.map(async (r) => ({ r, rec: r.deleted || !r.data ? null : await decryptJson(key, r.data) })));
+    const decoded = rows.map((r) => ({ r, rec: r.deleted || r.data == null ? null : r.data }));
     await db.transaction('rw', [...SYNC_TABLES.map((t) => db.table(t)), db.syncstate, db.local], async () => {
       for (const { r, rec } of decoded) {
         const t = r.tbl as SyncTable;
@@ -65,7 +77,14 @@ export async function syncOnce(db: FinanceDB, remote: Remote, key: CryptoKey): P
         } else {
           const h = fingerprint(JSON.stringify(rec));
           if ((await db.syncstate.get(k))?.h === h) continue; // это наша же отправка — на телефоне уже так
-          await db.table(t).put(rec);
+          let put = rec as { key?: string; value?: Record<string, unknown> };
+          if (t === 'meta' && put.key === 'settings') {
+            // ключ API живёт только на этом телефоне — не затираем его настройками с сервера
+            const mine = ((await db.meta.get('settings'))?.value as { apiKey?: string } | undefined)?.apiKey
+              ?? ((await db.local.get('apiKey'))?.value as string | undefined);
+            if (mine) put = { ...put, value: { ...put.value, apiKey: mine } };
+          }
+          await db.table(t).put(put);
           await db.syncstate.put({ k, h });
           pulled++;
         }
@@ -78,7 +97,7 @@ export async function syncOnce(db: FinanceDB, remote: Remote, key: CryptoKey): P
 
   // 3. отправить свои изменения
   const rows: PushRow[] = [];
-  for (const c of before.changed) rows.push({ tbl: c.t, id: c.id, data: await encryptJson(key, c.rec), deleted: false });
+  for (const c of before.changed) rows.push({ tbl: c.t, id: c.id, data: c.rec, deleted: false });
   for (const k of before.removed) {
     const i = k.indexOf('/');
     rows.push({ tbl: k.slice(0, i), id: k.slice(i + 1), data: null, deleted: true });
@@ -96,6 +115,8 @@ export async function syncOnce(db: FinanceDB, remote: Remote, key: CryptoKey): P
 /** Первое подключение устройства: если в облаке уже есть данные — телефон получает их, своё (только начальные категории или данные пользователя после подтверждения) стирается */
 export async function resetLocalForCloud(db: FinanceDB) {
   await db.transaction('rw', [...SYNC_TABLES.map((t) => db.table(t)), db.syncstate, db.local], async () => {
+    const apiKey = ((await db.meta.get('settings'))?.value as { apiKey?: string } | undefined)?.apiKey;
+    if (apiKey) await db.local.put({ key: 'apiKey', value: apiKey }); // ключ этого телефона переживёт замену данных
     for (const t of SYNC_TABLES) await db.table(t).clear();
     await db.syncstate.clear();
     await db.local.delete('cursor');

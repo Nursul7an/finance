@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
 import { TopBar, KV } from '../ui/components';
 import { syncConfigured } from '../sync/config';
-import { explainSyncError, firstSync, firstSyncPlan, sendCode, signOut, syncNow, unlock, useSync, vaultExists, verifyCode } from '../sync';
-import { WrongSyncPassword } from '../sync/crypto';
+import { explainSyncError, firstSync, firstSyncPlan, sendCode, signOut, syncNow, useSync, verifyCode } from '../sync';
 import { fmtDate } from '../lib/dates';
 
-type Step = 'email' | 'code' | 'password' | 'conflict' | 'done';
+type Step = 'email' | 'code' | 'link' | 'conflict' | 'done';
 
 const STATUS: Record<string, string> = {
-  idle: 'Синхронизировано', syncing: 'Синхронизирую…', offline: 'Нет интернета — отправлю позже', error: 'Ошибка', 'needs-password': 'Нужен пароль шифрования', 'signed-out': 'Не подключено', off: 'Не настроено',
+  idle: 'Синхронизировано', syncing: 'Синхронизирую…', offline: 'Нет интернета — отправлю позже', error: 'Ошибка', 'needs-link': 'Подключение не завершено', 'signed-out': 'Не подключено', off: 'Не настроено',
 };
 
 const time = (iso?: string) => (iso ? `${fmtDate(iso.slice(0, 10))}, ${new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : '—');
@@ -16,24 +15,17 @@ const time = (iso?: string) => (iso ? `${fmtDate(iso.slice(0, 10))}, ${new Date(
 export default function SyncScreen() {
   const s = useSync();
   const linked = s.status === 'idle' || s.status === 'syncing' || s.status === 'offline' || (s.status === 'error' && !!s.lastAt);
-  const [step, setStep] = useState<Step>(s.status === 'needs-password' ? 'password' : 'email');
+  const [step, setStep] = useState<Step>(s.status === 'needs-link' ? 'link' : 'email');
   const [email, setEmail] = useState(s.email ?? '');
   const [code, setCode] = useState('');
-  const [pass, setPass] = useState('');
-  const [pass2, setPass2] = useState('');
-  const [hasVault, setHasVault] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
-  useEffect(() => { if (s.status === 'needs-password' && step === 'email') setStep('password'); }, [s.status, step]);
-  useEffect(() => {
-    if (step !== 'password') return;
-    vaultExists().then(setHasVault).catch((e) => setErr(explainSyncError(e)));
-  }, [step]);
+  useEffect(() => { if (s.status === 'needs-link' && step === 'email') setStep('link'); }, [s.status, step]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true); setErr('');
-    try { await fn(); } catch (e) { setErr(e instanceof WrongSyncPassword ? e.message : explainSyncError(e)); } finally { setBusy(false); }
+    try { await fn(); } catch (e) { setErr(explainSyncError(e)); } finally { setBusy(false); }
   };
 
   const finish = async () => {
@@ -62,7 +54,7 @@ export default function SyncScreen() {
             <KV k="Последняя синхронизация" v={time(s.lastAt)} />
           </section>
           {s.error && <p className="caption" style={{ color: 'var(--accent)' }}>{s.error}</p>}
-          <p className="caption">Каждое изменение уходит в Supabase через несколько секунд, а при открытии приложения забираются изменения с других устройств. На сервере данные зашифрованы вашим паролем — их не видит никто, включая Supabase.</p>
+          <p className="caption">Каждое изменение уходит в Supabase через несколько секунд, а при открытии приложения забираются изменения с других устройств. Данные в Supabase видны только после входа в ваш аккаунт; ключ Claude API остаётся на телефоне.</p>
           <button className="btn" disabled={s.status === 'syncing'} onClick={() => syncNow()}>{s.status === 'syncing' ? 'Синхронизирую…' : 'Синхронизировать сейчас'}</button>
           <button className="btn ghost small" onClick={async () => { if (confirm('Отключить облако на этом телефоне? Данные останутся и здесь, и в облаке.')) { await signOut(); setStep('email'); } }}>Выйти на этом устройстве</button>
         </main>
@@ -85,28 +77,15 @@ export default function SyncScreen() {
           <>
             <p className="muted" style={{ margin: 0 }}>Код отправлен на {email}. Письмо может прийти через минуту, проверьте «Спам».</p>
             <label className="field"><span>Код из письма</span><input className="input big num" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="123456" /></label>
-            <button className="btn" disabled={busy || code.length < 6} onClick={() => run(async () => { await verifyCode(email, code); setStep('password'); })}>{busy ? 'Проверяю…' : 'Войти'}</button>
+            <button className="btn" disabled={busy || code.length < 6} onClick={() => run(async () => { await verifyCode(email, code); await finish(); })}>{busy ? 'Проверяю…' : 'Войти'}</button>
             <button className="btn ghost small" disabled={busy} onClick={() => run(() => sendCode(email))}>Отправить код ещё раз</button>
             <button className="btn ghost small" onClick={() => { setStep('email'); setCode(''); }}>Другой email</button>
           </>
         )}
-        {step === 'password' && hasVault === null && !err && <p className="muted">Проверяю…</p>}
-        {step === 'password' && hasVault === false && (
+        {step === 'link' && (
           <>
-            <div style={{ fontWeight: 800, fontSize: 20 }}>Пароль шифрования</div>
-            <p className="muted" style={{ margin: 0 }}>Данные шифруются этим паролем на телефоне, до отправки. Он понадобится на новом телефоне.</p>
-            <p className="caption" style={{ color: 'var(--accent)', margin: 0 }}>Забудете пароль — данные в облаке не открыть никому, восстановить его нельзя. Запишите его.</p>
-            <label className="field"><span>Пароль (минимум 8 символов)</span><input className="input" type="password" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} /></label>
-            <label className="field"><span>Повторите пароль</span><input className="input" type="password" autoComplete="new-password" value={pass2} onChange={(e) => setPass2(e.target.value)} /></label>
-            <button className="btn" disabled={busy || pass.length < 8 || pass !== pass2} onClick={() => run(async () => { await unlock(pass); await finish(); })}>{busy ? 'Шифрую и отправляю…' : 'Включить облако'}</button>
-          </>
-        )}
-        {step === 'password' && hasVault === true && (
-          <>
-            <div style={{ fontWeight: 800, fontSize: 20 }}>Введите пароль шифрования</div>
-            <p className="muted" style={{ margin: 0 }}>Тот, что вы задали при первом подключении облака.</p>
-            <label className="field"><span>Пароль</span><input className="input" type="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} /></label>
-            <button className="btn" disabled={busy || !pass} onClick={() => run(async () => { await unlock(pass); await finish(); })}>{busy ? 'Загружаю…' : 'Открыть данные'}</button>
+            <p className="muted" style={{ margin: 0 }}>Вы вошли{s.email ? ` как ${s.email}` : ''}. Осталось связать этот телефон с облаком.</p>
+            <button className="btn" disabled={busy} onClick={() => run(finish)}>{busy ? 'Подключаю…' : 'Подключить облако'}</button>
           </>
         )}
         {step === 'conflict' && (
