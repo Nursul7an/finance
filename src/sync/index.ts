@@ -1,4 +1,4 @@
-/** Синхронизация с Supabase: вход по коду из письма, фоновая отправка изменений. Данные в Supabase читаемые (защищены входом и RLS). */
+/** Синхронизация с Supabase: вход по email и паролю, фоновая отправка изменений. Данные в Supabase читаемые (защищены входом и RLS). */
 import Dexie from 'dexie';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useSyncExternalStore } from 'react';
@@ -35,7 +35,11 @@ async function remote() {
 export function explainSyncError(e: unknown): string {
   const m = (e as { message?: string })?.message ?? String(e);
   if (!navigator.onLine || /fetch|network|Failed to fetch|Load failed/i.test(m)) return 'Нет интернета — синхронизируется позже';
-  if (/expired|invalid.*(otp|token)/i.test(m)) return 'Код неверный или устарел — запросите новый';
+  if (/invalid login credentials/i.test(m)) return 'Неверный email или пароль';
+  if (/email not confirmed/i.test(m)) return 'Email не подтверждён — откройте письмо от Supabase и нажмите ссылку, затем «Войти»';
+  if (/already registered|already exists/i.test(m)) return 'Такой аккаунт уже есть — нажмите «Войти»';
+  if (/signups not allowed|signup.*disabled/i.test(m)) return 'Регистрация выключена в Supabase — используйте «Войти»';
+  if (/password.*(at least|short|weak)/i.test(m)) return 'Пароль слишком короткий — минимум 8 символов';
   if (/rate limit|too many/i.test(m)) return 'Слишком много попыток — подождите минуту';
   if (/relation .* does not exist|records/i.test(m) && /exist/i.test(m)) return 'На сервере нет таблиц — выполните SQL-скрипт в Supabase';
   return m;
@@ -43,15 +47,19 @@ export function explainSyncError(e: unknown): string {
 
 // ── вход
 
-export async function sendCode(email: string) {
-  const { error } = await (await sb()).auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
-  if (error) throw error;
-}
-
-export async function verifyCode(email: string, token: string) {
-  const { error } = await (await sb()).auth.verifyOtp({ email, token, type: 'email' });
+export async function signIn(email: string, password: string) {
+  const { error } = await (await sb()).auth.signInWithPassword({ email, password });
   if (error) throw error;
   set({ email, status: 'needs-link', error: undefined });
+}
+
+/** Создать аккаунт. false — Supabase требует подтвердить email ссылкой из письма, вход после подтверждения. */
+export async function signUp(email: string, password: string): Promise<boolean> {
+  const { data, error } = await (await sb()).auth.signUp({ email, password });
+  if (error) throw error;
+  if (!data.session) return false;
+  set({ email, status: 'needs-link', error: undefined });
+  return true;
 }
 
 /** Что будет при первой синхронизации: 'upload' — облако пустое, отправим данные телефона; 'download' — возьмём из облака; 'conflict' — данные и тут, и там */

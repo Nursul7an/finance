@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { TopBar, KV } from '../ui/components';
 import { syncConfigured } from '../sync/config';
-import { explainSyncError, firstSync, firstSyncPlan, sendCode, signOut, syncNow, useSync, verifyCode } from '../sync';
+import { explainSyncError, firstSync, firstSyncPlan, signIn, signOut, signUp, syncNow, useSync } from '../sync';
 import { fmtDate } from '../lib/dates';
 
-type Step = 'email' | 'code' | 'link' | 'conflict' | 'done';
+type Step = 'email' | 'link' | 'conflict' | 'done';
 
 const STATUS: Record<string, string> = {
   idle: 'Синхронизировано', syncing: 'Синхронизирую…', offline: 'Нет интернета — отправлю позже', error: 'Ошибка', 'needs-link': 'Подключение не завершено', 'signed-out': 'Не подключено', off: 'Не настроено',
@@ -17,7 +17,9 @@ export default function SyncScreen() {
   const linked = s.status === 'idle' || s.status === 'syncing' || s.status === 'offline' || (s.status === 'error' && !!s.lastAt);
   const [step, setStep] = useState<Step>(s.status === 'needs-link' ? 'link' : 'email');
   const [email, setEmail] = useState(s.email ?? '');
-  const [code, setCode] = useState('');
+  const [pass, setPass] = useState('');
+  const [mode, setMode] = useState<'in' | 'up'>('in');
+  const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -69,17 +71,23 @@ export default function SyncScreen() {
         {step === 'email' && (
           <>
             <p className="muted" style={{ margin: 0 }}>Данные сохраняются на телефоне и копируются в облако Supabase. Новый телефон — войдите, и всё загрузится.</p>
+            <div className="seg" role="tablist" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <button className="chip" style={{ minHeight: 44 }} aria-pressed={mode === 'in'} onClick={() => { setMode('in'); setErr(''); setInfo(''); }}>Есть аккаунт</button>
+              <button className="chip" style={{ minHeight: 44 }} aria-pressed={mode === 'up'} onClick={() => { setMode('up'); setErr(''); setInfo(''); }}>Первый раз — создать</button>
+            </div>
             <label className="field"><span>Email</span><input className="input" type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value.trim())} placeholder="you@example.com" /></label>
-            <button className="btn" disabled={busy || !/^\S+@\S+\.\S+$/.test(email)} onClick={() => run(async () => { await sendCode(email); setStep('code'); })}>{busy ? 'Отправляю…' : 'Получить код на почту'}</button>
-          </>
-        )}
-        {step === 'code' && (
-          <>
-            <p className="muted" style={{ margin: 0 }}>Код отправлен на {email}. Письмо может прийти через минуту, проверьте «Спам».</p>
-            <label className="field"><span>Код из письма</span><input className="input big num" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="123456" /></label>
-            <button className="btn" disabled={busy || code.length < 6} onClick={() => run(async () => { await verifyCode(email, code); await finish(); })}>{busy ? 'Проверяю…' : 'Войти'}</button>
-            <button className="btn ghost small" disabled={busy} onClick={() => run(() => sendCode(email))}>Отправить код ещё раз</button>
-            <button className="btn ghost small" onClick={() => { setStep('email'); setCode(''); }}>Другой email</button>
+            <label className="field"><span>{mode === 'up' ? 'Придумайте пароль (минимум 8 символов)' : 'Пароль'}</span><input className="input" type="password" autoComplete={mode === 'up' ? 'new-password' : 'current-password'} value={pass} onChange={(e) => setPass(e.target.value)} /></label>
+            {mode === 'up' && <p className="caption" style={{ margin: 0 }}>Этим паролем вы будете входить на новом телефоне. Сохраните его в «Пароли» iPhone — Safari предложит сам.</p>}
+            <button className="btn" disabled={busy || !/^\S+@\S+\.\S+$/.test(email) || pass.length < (mode === 'up' ? 8 : 1)}
+              onClick={() => run(async () => {
+                setInfo('');
+                if (mode === 'in') { await signIn(email, pass); await finish(); return; }
+                if (await signUp(email, pass)) await finish();
+                else { setMode('in'); setInfo('Аккаунт создан. Откройте письмо от Supabase, нажмите ссылку подтверждения, вернитесь сюда и нажмите «Войти».'); }
+              })}>
+              {busy ? 'Подключаю…' : mode === 'in' ? 'Войти' : 'Создать аккаунт'}
+            </button>
+            {info && <p className="caption pos" role="status" style={{ margin: 0 }}>{info}</p>}
           </>
         )}
         {step === 'link' && (

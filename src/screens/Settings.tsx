@@ -138,7 +138,7 @@ function SettingsBody({ d }: { d: Data }) {
         <Link className="card" to="/sync" style={{ gap: 4 }}>
           <div className="label">Облако</div>
           <div style={{ fontWeight: 700 }}>{SYNC_LABEL[sync.status]}{sync.email ? ` · ${sync.email}` : ''}</div>
-          <div className="muted" style={{ fontSize: 14 }}>{sync.status === 'signed-out' ? 'Копия всех данных в вашем проекте Supabase. Новый телефон — войти по коду из письма, и всё на месте.' : sync.error ?? 'Изменения копируются в Supabase автоматически.'}</div>
+          <div className="muted" style={{ fontSize: 14 }}>{sync.status === 'signed-out' ? 'Копия всех данных в вашем проекте Supabase. Новый телефон — войти по email и паролю, и всё на месте.' : sync.error ?? 'Изменения копируются в Supabase автоматически.'}</div>
         </Link>
 
         <section className="card">
