@@ -123,6 +123,26 @@ export async function resetLocalForCloud(db: FinanceDB) {
   });
 }
 
+/** Первое подключение, когда главное — телефон: всё, что лежит в облаке, помечается удалённым, затем телефон отправляет свои данные */
+export async function replaceCloudWithLocal(db: FinanceDB, remote: Remote) {
+  const live = new Map<string, PushRow>();
+  for (let after = 0; ;) {
+    const rows = await remote.pull(after, 500);
+    for (const r of rows) {
+      const k = `${r.tbl}/${r.id}`;
+      if (r.deleted) live.delete(k); else live.set(k, { tbl: r.tbl, id: r.id, data: null, deleted: true });
+    }
+    if (rows.length < 500) break;
+    after = rows[rows.length - 1].seq;
+  }
+  if (live.size) await remote.push([...live.values()]);
+  await db.transaction('rw', db.syncstate, db.local, async () => {
+    await db.syncstate.clear();
+    await db.local.delete('cursor');
+  });
+  return syncOnce(db, remote);
+}
+
 /** Есть ли на телефоне данные пользователя (а не только начальные категории и настройки) */
 export async function hasUserData(db: FinanceDB): Promise<boolean> {
   for (const t of ['wallets', 'transactions', 'assets', 'debts', 'businesses'] as const) if ((await db.table(t).count()) > 0) return true;

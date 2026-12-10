@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { TopBar, KV } from '../ui/components';
 import { syncConfigured } from '../sync/config';
-import { explainSyncError, firstSync, firstSyncPlan, signIn, signOut, signUp, syncNow, useSync } from '../sync';
+import { explainSyncError, firstSync, firstSyncKeepLocal, firstSyncPlan, signIn, signOut, signUp, syncNow, useSync } from '../sync';
 import { fmtDate } from '../lib/dates';
 
 type Step = 'email' | 'link' | 'conflict' | 'done';
@@ -99,9 +99,11 @@ export default function SyncScreen() {
         {step === 'conflict' && (
           <>
             <div style={{ fontWeight: 800, fontSize: 20 }}>В облаке уже есть данные</div>
-            <p className="muted" style={{ margin: 0 }}>На этом телефоне тоже есть счета или операции. Объединить их нельзя: данные телефона будут заменены данными из облака.</p>
-            <p className="caption" style={{ margin: 0 }}>Если на телефоне есть что-то важное, сначала сохраните резервную копию в Настройках.</p>
-            <button className="btn" disabled={busy} onClick={() => run(async () => { await firstSync(true); setStep('done'); })}>{busy ? 'Загружаю…' : 'Заменить данными из облака'}</button>
+            <p className="muted" style={{ margin: 0 }}>На этом телефоне тоже есть счета или операции. Объединить их нельзя — выберите, какие данные главные.</p>
+            <button className="btn" disabled={busy} onClick={() => run(async () => { await firstSyncKeepLocal(); setStep('done'); })}>{busy ? 'Отправляю…' : 'Оставить данные этого телефона'}</button>
+            <p className="caption" style={{ margin: 0 }}>Облачная копия заменится данными с этого телефона. Выбирайте, если все ваши записи — здесь.</p>
+            <button className="btn ghost" disabled={busy} onClick={() => run(async () => { await firstSync(true); setStep('done'); })}>{busy ? 'Загружаю…' : 'Заменить данными из облака'}</button>
+            <p className="caption" style={{ margin: 0 }}>Данные этого телефона сотрутся. Если здесь есть что-то важное, сначала сохраните резервную копию в Настройках.</p>
             <button className="btn ghost small" disabled={busy} onClick={async () => { await signOut(); setStep('email'); }}>Отмена</button>
           </>
         )}

@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { useSyncExternalStore } from 'react';
 import { db, SYNC_TABLES } from '../db/db';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, syncConfigured } from './config';
-import { hasUserData, resetLocalForCloud, syncOnce } from './engine';
+import { hasUserData, replaceCloudWithLocal, resetLocalForCloud, syncOnce } from './engine';
 import { SupabaseRemote } from './remote';
 
 export type SyncStatus = 'off' | 'signed-out' | 'needs-link' | 'idle' | 'syncing' | 'offline' | 'error';
@@ -72,6 +72,19 @@ export async function firstSyncPlan(): Promise<'upload' | 'download' | 'conflict
 export async function firstSync(replaceLocal: boolean) {
   if (replaceLocal) await resetLocalForCloud(db);
   await db.local.put({ key: 'linked', value: true });
+  await syncNow();
+}
+
+/** Первое подключение: оставить данные этого телефона, а облачную копию заменить ими */
+export async function firstSyncKeepLocal() {
+  await db.local.put({ key: 'linked', value: true });
+  set({ status: 'syncing', error: undefined });
+  try {
+    await replaceCloudWithLocal(db, await remote());
+  } catch (e) {
+    set({ status: 'error', error: explainSyncError(e) });
+    throw e;
+  }
   await syncNow();
 }
 

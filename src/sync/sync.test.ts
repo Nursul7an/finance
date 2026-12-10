@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { FinanceDB, ensureSeed } from '../db/db';
-import { hasUserData, resetLocalForCloud, syncOnce } from './engine';
+import { hasUserData, replaceCloudWithLocal, resetLocalForCloud, syncOnce } from './engine';
 import { MemoryRemote } from './remote';
 
 let n = 0;
@@ -70,4 +70,28 @@ describe('синхронизация', () => {
     expect((await b.wallets.get(wid))?.name).toBe('Кошелёк');
   });
 
+
+  it('«оставить данные телефона»: почти пустая копия в облаке заменяется данными телефона', async () => {
+    const server = new MemoryRemote();
+    const empty = await device();
+    await empty.wallets.add(wallet('Пустой'));
+    await syncOnce(empty, server);
+
+    const main = await device();
+    await main.wallets.add(wallet('Мбанк'));
+    await main.assets.add({ name: 'Машина', kind: 'vehicle', value: 2000000, currency: 'USD', valuedAt: '2026-12-01', structure: 'liquidity', scope: 'personal' } as never);
+    await replaceCloudWithLocal(main, server);
+
+    const fresh = await device();
+    await resetLocalForCloud(fresh);
+    await syncOnce(fresh, server);
+    expect((await fresh.wallets.toArray()).map((w) => w.name)).toEqual(['Мбанк']);
+    expect((await fresh.assets.toArray()).map((a) => a.name)).toEqual(['Машина']);
+    expect(await fresh.categories.count()).toBe(await main.categories.count()); // категории пустой копии удалены
+    expect(await main.wallets.count()).toBe(1); // телефон ничего не получил обратно
+
+    // старое устройство получает удаления и данные главного телефона
+    await syncOnce(empty, server);
+    expect((await empty.wallets.toArray()).map((w) => w.name)).toEqual(['Мбанк']);
+  });
 });
