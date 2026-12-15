@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { monthFlows } from '../engine';
+import { monthFlows, walletBalances } from '../engine';
+import { toKgs } from '../lib/money';
 import { EyeButton, Money, Skeleton, TabBar } from '../ui/components';
-import { IconCloudOff, IconSearch, IconClose } from '../ui/icons';
+import { IconCloudOff, IconSearch, IconClose, IconChevron } from '../ui/icons';
 import { useData, useOnline } from '../ui/useData';
 import { lookups, txView } from '../lib/txview';
 import { fmtDayHeader, isoDate, monthKey, monthShort } from '../lib/dates';
@@ -51,6 +52,15 @@ export default function Operations() {
     };
   }, [d, filter, month]);
 
+  // доступно сейчас: счета с «Можно потратить сразу», по фильтру
+  const available = useMemo(() => {
+    if (!d) return null;
+    const ws = d.wallets.filter((w) => !w.archived && w.liquid && (filter === 'all' || w.scope === filter));
+    const bal = walletBalances(ws, d.txs);
+    const items = ws.map((w) => ({ w, v: bal.get(w.id!) ?? 0 })).sort((a, b) => toKgs(b.v, b.w.currency, d.settings.rate) - toKgs(a.v, a.w.currency, d.settings.rate));
+    return { total: items.reduce((s, x) => s + toKgs(x.v, x.w.currency, d.settings.rate), 0), items };
+  }, [d, filter]);
+
   const groups = useMemo(() => {
     const g: { date: string; items: Transaction[] }[] = [];
     for (const t of list.slice(0, limit)) {
@@ -82,6 +92,19 @@ export default function Operations() {
 
         {!online && (
           <div className="note warn"><IconCloudOff size={20} style={{ flex: 'none' }} /><span>Нет сети. Операции сохраняются на телефоне, фото и текст распознаются, когда сеть вернётся.</span></div>
+        )}
+
+        {available && available.items.length > 0 && (
+          <Link className="card" to="/wallets" style={{ gap: 6, textDecoration: 'none', color: 'inherit' }} aria-label="Доступно сейчас, открыть счета">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span className="label">Доступно сейчас{filter === 'personal' ? ' · личное' : filter === 'business' ? ' · бизнес' : ''}</span>
+              <IconChevron className="chev" />
+            </div>
+            <div style={{ fontWeight: 800, fontSize: 28 }} className="num"><Money v={available.total} bare /> <span className="muted" style={{ fontSize: 16 }}>сом</span></div>
+            <div className="caption" style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px' }}>
+              {available.items.map(({ w, v }) => <span key={w.id}>{w.name} <Money v={v} cur={w.currency} /></span>)}
+            </div>
+          </Link>
         )}
 
         {totals ? (
