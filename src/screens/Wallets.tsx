@@ -6,7 +6,7 @@ import { IconPlus, IconChevron } from '../ui/icons';
 import { useData } from '../ui/useData';
 import { db } from '../db/db';
 import { saveSettings, takeSnapshot } from '../db/repo';
-import { fmtNum, parseAmountInput } from '../lib/money';
+import { fmtMoney, fmtNum, parseAmountInput } from '../lib/money';
 import type { Currency, Scope, StructureClass, Wallet } from '../db/types';
 
 const KIND = { cash: 'Наличные', card: 'Карта', account: 'Счёт' } as const;
@@ -91,6 +91,18 @@ function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
   const [liquid, setLiquid] = useState(existing?.liquid ?? true);
   const [opening, setOpening] = useState(existing ? fmtNum(existing.opening).replace(/ /g, ' ') : '');
   const used = existing ? d.txs.some((t) => t.walletId === existing.id || t.toWalletId === existing.id) : false;
+  const balance = existing ? walletBalances([existing], d.txs).get(existing.id!) ?? 0 : 0;
+  const [actualStr, setActualStr] = useState('');
+  const actual = actualStr.trim() ? parseAmountInput(actualStr.replace('-', '')) : null;
+  const diff = actual != null ? actual - balance : null;
+  const lastOps = existing ? d.txs.filter((t) => t.walletId === existing.id || t.toWalletId === existing.id).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).slice(0, 1) : [];
+  async function reconcile() {
+    if (!existing || diff == null || diff === 0) return;
+    await db.wallets.update(existing.id!, { opening: existing.opening + diff });
+    await takeSnapshot();
+    setOpening(fmtNum(existing.opening + diff).replace(/ /g, ' '));
+    setActualStr('');
+  }
   const o = opening.trim() ? parseAmountInput(opening.replace('-', '')) : 0;
   const valid = name.trim() && o != null;
   const missing = !name.trim() ? 'Введите название счёта' : o == null ? 'Сумма не распознана — пишите цифрами, например 15000' : null;
@@ -136,7 +148,23 @@ function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
         )}
         <label className="switch"><span>Можно потратить сразу<span className="caption" style={{ display: 'block' }}>Входит в подушку безопасности. Снимите для вклада, который нельзя забрать быстро.</span></span><input type="checkbox" checked={liquid} onChange={(e) => setLiquid(e.target.checked)} /></label>
         <label className="field"><span>{existing ? 'Начальный остаток' : 'Остаток сейчас'}, {currency === 'KGS' ? 'сом' : '$'}</span><input className="input big" inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0" /></label>
-        {existing && <p className="caption">Текущий остаток = начальный + все операции по счёту.</p>}
+        {existing && (
+          <section className="card">
+            <div style={{ fontWeight: 800 }}>Сверить с банком</div>
+            <div className="muted" style={{ fontSize: 14 }}>В приложении сейчас: <b>{fmtMoney(balance, existing.currency)}</b> = начальный остаток + {used ? 'все операции по счёту' : 'операций пока нет'}{lastOps[0] ? `, последняя — ${lastOps[0].date.split('-').reverse().join('.')}` : ''}.</div>
+            <label className="field"><span>Сколько на самом деле (в банке / в кошельке), {existing.currency === 'KGS' ? 'сом' : '$'}</span>
+              <input className="input" inputMode="decimal" value={actualStr} onChange={(e) => setActualStr(e.target.value)} placeholder={fmtNum(balance)} /></label>
+            {diff != null && diff !== 0 && (
+              <>
+                <p className="caption" style={{ margin: 0, color: 'var(--accent)' }}>Разница {diff > 0 ? '+' : '−'}{fmtMoney(Math.abs(diff), existing.currency)}: в банке {diff > 0 ? 'больше' : 'меньше'}, чем в приложении. Обычно это {diff > 0 ? 'незаписанный доход или перевод сюда' : 'незаписанная трата, комиссия или перевод отсюда'}. Лучше сначала добавить пропущенные операции.</p>
+                <button className="btn ghost small" onClick={reconcile}>Всё равно выровнять: остаток = {fmtMoney(actual!, existing.currency)}</button>
+                <p className="caption" style={{ margin: 0 }}>Разница уйдёт в начальный остаток, доходы и расходы не изменятся.</p>
+              </>
+            )}
+            {diff === 0 && <p className="caption pos" style={{ margin: 0 }}>Совпадает ✓</p>}
+          </section>
+        )}
+        {existing && <p className="caption">Текущий остаток = начальный + все операции по счёту. Если «Начальный остаток» поменять на сумму с карты, а операции уже есть — они посчитаются второй раз. Для этого есть «Сверить с банком».</p>}
         {existing && <button className="btn danger small" onClick={remove}>{used ? (existing.archived ? 'Вернуть из скрытых' : 'Скрыть счёт') : 'Удалить счёт'}</button>}
       </main>
       <div className="bottom-actions"><Missing text={missing} /><button className="btn" disabled={!valid} onClick={save}>Сохранить</button></div>
