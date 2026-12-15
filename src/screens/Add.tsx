@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { CloseBar, KV, Picker, Segmented, useToast } from '../ui/components';
+import { CloseBar, KV, Missing, Picker, Segmented, useToast } from '../ui/components';
 import { IconCamera, IconMic, IconSpark } from '../ui/icons';
 import { useData, useOnline } from '../ui/useData';
 import { db } from '../db/db';
@@ -60,7 +60,7 @@ function AddForm({ d }: { d: Data }) {
   const queueId = params.get('queue') ? Number(params.get('queue')) : undefined;
 
   const [main, setMain] = useState<Main>(() => mainOf((params.get('type') as TxType) || 'expense'));
-  const [debtMode, setDebtMode] = useState<DebtMode>(() => (params.get('type')?.startsWith('debt') ? (params.get('type') as DebtMode) : 'debt_repay'));
+  const [debtMode, setDebtMode] = useState<DebtMode>(() => (params.get('type')?.startsWith('debt') ? (params.get('type') as DebtMode) : 'debt_take'));
   const [text, setText] = useState('');
   const [amountStr, setAmountStr] = useState('');
   const [walletId, setWalletId] = useState<number | undefined>();
@@ -103,7 +103,13 @@ function AddForm({ d }: { d: Data }) {
   const defaultWallet = (sc: Scope, biz?: number, cur?: Currency): Wallet | undefined => {
     if (sc === 'business' && passiveBiz(biz)) sc = 'personal';
     const pool = activeWallets.filter((w) => (sc === 'business' ? w.scope === 'business' && (biz == null || w.businessId === biz) : w.scope === 'personal'));
-    const list = pool.length ? pool : activeWallets;
+    // порядок: последний использованный счёт, затем сомовый «на каждый день», затем самый старый
+    const lastUsed = new Map<number, string>();
+    for (const t of d.txs) if (!lastUsed.has(t.walletId) || (lastUsed.get(t.walletId)! < t.createdAt)) lastUsed.set(t.walletId, t.createdAt);
+    const list = [...(pool.length ? pool : activeWallets)].sort((x, y) =>
+      (lastUsed.get(y.id!) ?? '').localeCompare(lastUsed.get(x.id!) ?? '')
+      || Number(y.currency === 'KGS') - Number(x.currency === 'KGS')
+      || x.createdAt.localeCompare(y.createdAt));
     return list.find((w) => cur && w.currency === cur && w.liquid) ?? list.find((w) => cur && w.currency === cur) ?? list.find((w) => w.liquid) ?? list[0];
   };
   const defaultCategory = (t: TxType, sc: Scope) => {
@@ -267,6 +273,14 @@ function AddForm({ d }: { d: Data }) {
     && (main !== 'transfer' || (!!toWallet && toWallet.id !== wallet.id))
     && (!needsNewDebt || !!counterparty.trim())
     && (main !== 'debt' || needsNewDebt || !!debtId);
+  const missing = !amountStr.trim() ? 'Введите сумму'
+    : amount == null || amount <= 0 ? 'Сумма не распознана — пишите цифрами, например 15000'
+    : !wallet ? (activeWallets.length ? 'Выберите счёт' : 'Сначала добавьте счёт')
+    : main === 'transfer' && !toWallet ? 'Выберите, куда перевести'
+    : main === 'transfer' && toWallet?.id === wallet.id ? '«Откуда» и «Куда» — должны быть разные счета'
+    : needsNewDebt && !counterparty.trim() ? (debtMode === 'debt_take' ? 'Укажите, кто дал в долг' : 'Укажите, кому дали в долг')
+    : main === 'debt' && !needsNewDebt && !debtId ? (openDebts.length ? 'Выберите, какой долг' : debtMode === 'debt_repay' ? 'Нет открытых долгов: новый долг — «Взял в долг»' : 'Никто вам не должен: новый долг — «Дал в долг»')
+    : null;
 
   async function save() {
     if (!valid || busy || !wallet || !amount) return;
@@ -473,6 +487,7 @@ function AddForm({ d }: { d: Data }) {
       </main>
 
       <div className="bottom-actions">
+        {!busy && <Missing text={missing} />}
         <button className="btn" disabled={!valid || busy} onClick={save}>{editing ? 'Сохранить изменения' : 'Сохранить'}</button>
         {!editing && <p className="caption" style={{ textAlign: 'center', margin: 0 }}>Без сети — сохранится в очередь и распознается позже</p>}
       </div>
