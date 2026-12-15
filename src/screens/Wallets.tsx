@@ -130,7 +130,9 @@ function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
       <main className="content">
         <label className="field"><span>Название</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Наличные" /></label>
         <Segmented<Wallet['kind']> value={kind} onChange={setKind} label="Вид" options={[{ value: 'cash', label: 'Наличные' }, { value: 'card', label: 'Карта' }, { value: 'account', label: 'Счёт' }]} />
-        <Segmented<Currency> value={currency} onChange={setCurrency} label="Валюта" options={[{ value: 'KGS', label: 'Сом' }, { value: 'USD', label: 'Доллар' }]} />
+        {used ? <p className="caption" style={{ margin: 0 }}>Валюта: {currency === 'KGS' ? 'сом' : 'доллар'}. По счёту уже есть операции, поэтому валюту не поменять — для другой валюты создайте отдельный счёт.</p>
+          : <Segmented<Currency> value={currency} onChange={setCurrency} label="Валюта" options={[{ value: 'KGS', label: 'Сом' }, { value: 'USD', label: 'Доллар' }]} />}
+        <p className="caption" style={{ margin: '-4px 0 0' }}>«Вид» — только подпись, на суммы не влияет.</p>
         <label className="field"><span>Чей счёт</span>
           <select className="input" value={owner} onChange={(e) => setOwner(e.target.value)}>
             <option value="personal">Личный</option>
