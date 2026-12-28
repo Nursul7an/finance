@@ -6,9 +6,10 @@ import { db, SYNC_TABLES } from '../db/db';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, syncConfigured } from './config';
 import { hasUserData, replaceCloudWithLocal, resetLocalForCloud, syncOnce } from './engine';
 import { SupabaseRemote } from './remote';
+import { takeRecovery } from './recovery';
 
 export type SyncStatus = 'off' | 'signed-out' | 'needs-link' | 'idle' | 'syncing' | 'offline' | 'error';
-export interface SyncState { status: SyncStatus; email?: string; lastAt?: string; error?: string; /** Состояние уже проверено после запуска */ checked?: boolean; /** Устройство было подключено, но вход истёк */ expired?: boolean }
+export interface SyncState { status: SyncStatus; email?: string; lastAt?: string; error?: string; /** Состояние уже проверено после запуска */ checked?: boolean; /** Устройство было подключено, но вход истёк */ expired?: boolean; /** Открыта ссылка сброса: надо задать пароль */ recovery?: boolean; /** Ссылка из письма не сработала */ linkError?: string }
 
 let state: SyncState = { status: syncConfigured() ? 'signed-out' : 'off' };
 const listeners = new Set<() => void>();
@@ -43,7 +44,8 @@ export function explainSyncError(e: unknown): string {
   if (/password.*(at least|short|weak)/i.test(m)) return 'Пароль слишком короткий — минимум 8 символов';
   if (/different from the old/i.test(m)) return 'Это и есть ваш текущий пароль — с ним можно войти на другом устройстве';
   if (/reauthentication|session.*(missing|expired)/i.test(m)) return 'Вход устарел — сменить пароль с этого устройства нельзя';
-  if (/rate limit|too many/i.test(m)) return 'Слишком много попыток — подождите минуту';
+  if (/rate limit|too many|security purposes/i.test(m)) return 'Слишком много попыток. Письма Supabase отправляет не чаще нескольких в час — подождите и попробуйте снова';
+  if (/not authorized|error sending/i.test(m)) return 'Supabase не смог отправить письмо на этот адрес';
   if (/relation .* does not exist|records/i.test(m) && /exist/i.test(m)) return 'На сервере нет таблиц — выполните SQL-скрипт в Supabase';
   return m;
 }
@@ -55,6 +57,23 @@ export async function signIn(email: string, password: string) {
   if (error) throw error;
   set({ email, status: 'needs-link', error: undefined });
 }
+
+/** Письмо со ссылкой для сброса пароля */
+export async function requestReset(email: string) {
+  const { error } = await (await sb()).auth.resetPasswordForEmail(email, { redirectTo: `${location.origin}/` });
+  if (error) throw error;
+}
+
+/** Пришли по ссылке из письма: войти по её ключам и попросить новый пароль */
+async function openRecovery() {
+  const r = takeRecovery();
+  if (!r) return;
+  if ('error' in r) return set({ linkError: r.error });
+  const { data, error } = await (await sb()).auth.setSession({ access_token: r.access, refresh_token: r.refresh });
+  if (error || !data.session) return set({ linkError: 'Ссылка из письма уже использована или устарела. Запросите новую.' });
+  set({ recovery: true, email: data.session.user.email });
+}
+export const endRecovery = () => set({ recovery: false });
 
 /** Новый пароль на устройстве, где вход ещё действует: старый не нужен */
 export async function changePassword(password: string) {
@@ -74,7 +93,13 @@ export async function signUp(email: string, password: string): Promise<boolean> 
 /** Что будет при первой синхронизации: 'upload' — облако пустое, отправим данные телефона; 'download' — возьмём из облака; 'conflict' — данные и тут, и там */
 export async function firstSyncPlan(): Promise<'upload' | 'download' | 'conflict' | 'resume'> {
   // устройство уже было подключено (истёк вход) — просто продолжаем, ничего не заменяя
-  if ((await db.local.get('linked'))?.value) return 'resume';
+  if ((await db.local.get('linked'))?.value) {
+    const was = (await db.local.get('userId'))?.value;
+    const { data } = await (await sb()).auth.getSession();
+    if (!was || was === data.session?.user.id) return 'resume';
+    // вошли в другой аккаунт — прежняя связь не годится, решаем заново
+    await db.transaction('rw', db.local, db.syncstate, async () => { for (const k of ['linked', 'userId', 'cursor']) await db.local.delete(k); await db.syncstate.clear(); });
+  }
   const cloud = await (await remote()).hasData();
   if (!cloud) return 'upload';
   return (await hasUserData(db)) ? 'conflict' : 'download';
@@ -111,6 +136,10 @@ export function syncNow(): Promise<void> {
       const { data } = await c.auth.getSession();
       if (!data.session) return set({ status: 'signed-out', expired: !!(await db.local.get('linked'))?.value });
       if (!(await db.local.get('linked'))?.value) return set({ status: 'needs-link', email: data.session.user.email });
+      // данные этого устройства принадлежат одному аккаунту — в чужой не отправляем
+      const owner = (await db.local.get('userId'))?.value;
+      if (!owner) await db.local.put({ key: 'userId', value: data.session.user.id });
+      else if (owner !== data.session.user.id) return set({ status: 'needs-link', email: data.session.user.email });
       if (!navigator.onLine) return set({ status: 'offline', email: data.session.user.email });
       set({ status: 'syncing', email: data.session.user.email });
       await syncOnce(db, new SupabaseRemote(c, data.session.user.id));
@@ -143,6 +172,7 @@ export async function startSync() {
     else { clearTimeout(timer); void syncNow(); } // приложение сворачивают — отправить сразу, не ждать 3 с
   });
   setInterval(() => soon(0), 120_000);
+  await openRecovery().catch((e) => set({ linkError: explainSyncError(e) }));
   await syncNow();
 }
 

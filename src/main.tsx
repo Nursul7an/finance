@@ -9,11 +9,13 @@ import App from './App';
 import { ensureSeed } from './db/db';
 import { takeSnapshot } from './db/repo';
 import { startSync } from './sync';
+import { captureRecovery } from './sync/recovery';
 import { initUpdates } from './lib/update';
 import { installErrorCapture } from './lib/diag';
 import { db } from './db/db';
 
 installErrorCapture();
+captureRecovery();
 initUpdates();
 // другая копия приложения обновила базу — перезагрузиться, иначе эта копия не сможет сохранять
 db.on('versionchange', () => { db.close(); location.reload(); return false; });

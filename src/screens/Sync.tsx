@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { TopBar, KV } from '../ui/components';
 import { syncConfigured } from '../sync/config';
-import { changePassword, explainSyncError, firstSync, firstSyncKeepLocal, firstSyncPlan, signIn, signOut, signUp, syncNow, useSync } from '../sync';
+import { changePassword, endRecovery, explainSyncError, requestReset, firstSync, firstSyncKeepLocal, firstSyncPlan, signIn, signOut, signUp, syncNow, useSync } from '../sync';
 import { fmtDate } from '../lib/dates';
 
 type Step = 'email' | 'link' | 'conflict' | 'done';
@@ -41,6 +41,18 @@ export default function SyncScreen() {
     return (
       <div className="screen"><TopBar title="Облако" back />
         <main className="content"><p className="muted">Синхронизация ещё не настроена: в приложении нет адреса проекта Supabase. После настройки здесь появится вход.</p></main>
+      </div>
+    );
+  }
+
+  if (s.recovery) {
+    return (
+      <div className="screen">
+        <TopBar title="Новый пароль" back />
+        <main className="content">
+          <p className="muted" style={{ margin: 0 }}>Аккаунт: <b>{s.email}</b>. Придумайте новый пароль.</p>
+          <section className="card"><NewPassword email={s.email} onDone={() => { endRecovery(); setInfo('Пароль изменён.'); }} /></section>
+        </main>
       </div>
     );
   }
@@ -88,11 +100,19 @@ export default function SyncScreen() {
               })}>
               {busy ? 'Подключаю…' : mode === 'in' ? 'Войти' : 'Создать аккаунт'}
             </button>
+            {mode === 'in' && <button className="link" style={{ minHeight: 44 }} disabled={busy} onClick={() => run(async () => {
+              setInfo('');
+              if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error('Сначала введите email аккаунта в поле выше');
+              await requestReset(email);
+              setInfo(`Если аккаунт ${email} есть, на него придёт письмо от Supabase со ссылкой. Откройте её, задайте новый пароль — и входите. Проверьте и «Спам».`);
+            })}>Забыли пароль?</button>}
+            {s.linkError && !info && <p className="caption" role="alert" style={{ margin: 0, color: 'var(--accent)' }}>{s.linkError}</p>}
             {info && <p className="caption pos" role="status" style={{ margin: 0 }}>{info}</p>}
           </>
         )}
         {step === 'link' && (
           <>
+            {info && <p className="pos" role="status" style={{ margin: 0, fontWeight: 700 }}>{info}</p>}
             <p className="muted" style={{ margin: 0 }}>Вы вошли{s.email ? ` как ${s.email}` : ''}. Осталось связать этот телефон с облаком.</p>
             <button className="btn" disabled={busy} onClick={() => run(finish)}>{busy ? 'Подключаю…' : 'Подключить облако'}</button>
           </>
@@ -115,32 +135,36 @@ export default function SyncScreen() {
   );
 }
 
+/** Поле «новый пароль»: старый не нужен */
+function NewPassword({ email, onDone }: { email?: string; onDone: () => void }) {
+  const [pass, setPass] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  async function save() {
+    setBusy(true); setErr('');
+    try { await changePassword(pass); onDone(); } catch (e) { setErr(explainSyncError(e)); } finally { setBusy(false); }
+  }
+  return (
+    <form style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => { e.preventDefault(); if (pass.length >= 8 && !busy) void save(); }}>
+      <input type="text" autoComplete="username" value={email ?? ''} readOnly hidden />
+      <label className="field"><span>Новый пароль, не короче 8 символов</span>
+        <input className="input" type="text" autoComplete="new-password" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={pass} onChange={(e) => setPass(e.target.value)} /></label>
+      <p className="caption" style={{ margin: 0 }}>Старый пароль не нужен. Данные не изменятся. Запишите новый пароль: он виден только сейчас.</p>
+      <button className="btn small" disabled={busy || pass.length < 8}>{busy ? 'Сохраняю…' : 'Сохранить пароль'}</button>
+      {err && <p role="alert" className="caption" style={{ margin: 0, color: 'var(--accent)' }}>{err}</p>}
+    </form>
+  );
+}
+
 /** Забыли пароль — задать новый там, где вход ещё действует */
 function PasswordCard({ email }: { email?: string }) {
   const [open, setOpen] = useState(false);
-  const [pass, setPass] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  async function save() {
-    setBusy(true); setMsg(null);
-    try {
-      await changePassword(pass);
-      setPass(''); setOpen(false);
-      setMsg({ ok: true, text: 'Пароль изменён. На другом устройстве войдите с новым паролем.' });
-    } catch (e) { setMsg({ ok: false, text: explainSyncError(e) }); } finally { setBusy(false); }
-  }
+  const [done, setDone] = useState(false);
   return (
     <section className="card">
-      {!open ? <button className="link" style={{ minHeight: 44 }} onClick={() => { setOpen(true); setMsg(null); }}>Забыли пароль? Задать новый</button> : (
-        <form style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => { e.preventDefault(); if (pass.length >= 8 && !busy) void save(); }}>
-          <input type="text" autoComplete="username" value={email ?? ''} readOnly hidden />
-          <label className="field"><span>Новый пароль, не короче 8 символов</span>
-            <input className="input" type="text" autoComplete="new-password" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={pass} onChange={(e) => setPass(e.target.value)} /></label>
-          <p className="caption" style={{ margin: 0 }}>Старый пароль не нужен. Данные не изменятся. Запишите новый пароль: он виден только сейчас.</p>
-          <button className="btn small" disabled={busy || pass.length < 8}>{busy ? 'Сохраняю…' : 'Сохранить пароль'}</button>
-        </form>
-      )}
-      {msg && <p role="status" className="caption" style={{ margin: 0, color: msg.ok ? 'var(--positive)' : 'var(--accent)' }}>{msg.text}</p>}
+      {open ? <NewPassword email={email} onDone={() => { setOpen(false); setDone(true); }} />
+        : <button className="link" style={{ minHeight: 44 }} onClick={() => { setOpen(true); setDone(false); }}>Забыли пароль? Задать новый</button>}
+      {done && <p role="status" className="caption pos" style={{ margin: 0 }}>Пароль изменён. На другом устройстве войдите с новым паролем.</p>}
     </section>
   );
 }
