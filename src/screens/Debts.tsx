@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { capital, debtLoad, debtRemaining, type Data } from '../engine';
 import { Money, Pct, ProgressBar, Segmented, TopBar, KV, Missing } from '../ui/components';
 import { IconInfo } from '../ui/icons';
+import { DebtPurpose, ownerFields, ownerLabel, ownerOf } from '../ui/DebtPurpose';
 import { useData } from '../ui/useData';
 import { db } from '../db/db';
 import { debtLeft, deleteDebt, settleDebt, takeSnapshot } from '../db/repo';
@@ -26,16 +27,15 @@ export default function Debts() {
   const d = useData();
   const [dir, setDir] = useState<Dir>('i_owe');
   const [showClosed, setShowClosed] = useState(false);
+  const [use, setUse] = useState<'all' | 'personal' | 'business'>('all');
   if (!d) return null;
   const rate = d.settings.rate;
   const open = (x: Dir) => d.debts.filter((v) => !v.closed && v.direction === x);
-  const list = d.debts.filter((v) => v.direction === dir && (showClosed ? v.closed : !v.closed))
+  const list = d.debts.filter((v) => v.direction === dir && (showClosed ? v.closed : !v.closed) && (use === 'all' || (v.scope === 'business') === (use === 'business')))
     .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || b.createdAt.localeCompare(a.createdAt));
   const sum = (x: Dir) => open(x).reduce((s, v) => s + toKgs(debtRemaining(v, d.txs, rate), v.currency, rate), 0);
   const total = sum(dir);
   const load = debtLoad(capital(d));
-  const bizName = (id?: number) => d.businesses.find((b) => b.id === id)?.name ?? '?';
-  const forLabel = (v: Debt) => (v.scope === 'business' ? `Бизнес · ${bizName(v.businessId)}` : 'Личное');
   const bizTotal = open(dir).filter((v) => v.scope === 'business').reduce((s, v) => s + toKgs(debtRemaining(v, d.txs, rate), v.currency, rate), 0);
   return (
     <div className="screen">
@@ -48,10 +48,14 @@ export default function Debts() {
         <Segmented<Dir> value={dir} onChange={setDir} label="Направление"
           options={[{ value: 'i_owe', label: `Я должен · ${open('i_owe').length}` }, { value: 'owed_to_me', label: `Мне должны · ${open('owed_to_me').length}` }]} />
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-          <div>
-            {bizTotal > 0 && <div className="caption" style={{ fontSize: 13 }}>на бизнес <Money v={bizTotal} /> · личное <Money v={total - bizTotal} /></div>}
+          <div style={{ fontSize: 14 }}>
+            <div><span className="muted">Личное</span> <b><Money v={total - bizTotal} /></b></div>
+            <div><span className="muted">Бизнес</span> <b><Money v={bizTotal} /></b></div>
           </div>
           {dir === 'i_owe' && <div style={{ textAlign: 'right' }}><div className="caption" style={{ fontSize: 13 }}>Нагрузка</div><div className={load != null && load > 0.3 ? 'acc' : 'pos'} style={{ fontWeight: 800, fontSize: 20 }}><Pct v={load} digits={0} /> капитала</div></div>}
+        </div>
+        <div className="chips" role="group" aria-label={dir === 'i_owe' ? 'На что взят долг' : 'Чьи деньги'}>
+          {([['all', 'Все'], ['personal', 'Личное'], ['business', 'Бизнес']] as const).map(([k, t]) => <button key={k} className="chip" aria-pressed={use === k} onClick={() => setUse(k)}>{t}</button>)}
         </div>
         {list.map((v) => {
           const rem = debtRemaining(v, d.txs, rate);
@@ -63,7 +67,7 @@ export default function Debts() {
                 <div style={{ fontWeight: 800, fontSize: 18 }}>{v.counterparty}</div>
                 {when?.late ? <span className="badge">просрочен</span> : when?.soon ? <span className="badge stale">скоро срок</span> : v.closed ? <span className="badge outline">закрыт</span> : null}
               </div>
-              <div className="caption" style={{ fontSize: 13 }}>{[forLabel(v), v.purpose, v.monthly ? 'платёж каждый месяц' : null].filter(Boolean).join(' · ')}</div>
+              <div className="caption" style={{ fontSize: 13 }}>{[ownerLabel(v, d.businesses), v.purpose, v.monthly ? 'платёж каждый месяц' : null].filter(Boolean).join(' · ')}</div>
               <div className={when?.late ? 'acc' : 'caption'} style={{ fontSize: 13, fontWeight: when?.late ? 700 : undefined }}>{dir === 'i_owe' ? 'Взял' : 'Дал'} <Money v={v.amount} cur={v.currency} /> · {fmtDate(v.createdAt.slice(0, 10))} · {when?.text ?? 'без срока'}</div>
               <ProgressBar ratio={ratio} />
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -73,7 +77,7 @@ export default function Debts() {
             </Link>
           );
         })}
-        {list.length === 0 && <p className="muted">{showClosed ? 'Закрытых долгов нет.' : dir === 'i_owe' ? 'Вы никому не должны.' : 'Вам никто не должен.'}</p>}
+        {list.length === 0 && <p className="muted">{use !== 'all' ? 'В этой группе долгов нет.' : showClosed ? 'Закрытых долгов нет.' : dir === 'i_owe' ? 'Вы никому не должны.' : 'Вам никто не должен.'}</p>}
         <Link className="link" style={{ fontSize: 14 }} to={`/debts/new?dir=${dir}`}>Записать старый долг — счета не изменятся</Link>
         <button className="link" style={{ fontSize: 14 }} onClick={() => setShowClosed(!showClosed)}>{showClosed ? 'Показать открытые' : 'Показать закрытые'}</button>
         <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }} className="soft">
@@ -109,8 +113,8 @@ export function DebtDetail() {
           <KV k={debt.direction === 'i_owe' ? 'Когда взял' : 'Когда дал'} v={fmtDate(debt.createdAt.slice(0, 10))} />
           <KV k="Срок" v={<span className={due(debt)?.late ? 'acc' : ''}>{due(debt)?.text ?? 'без срока'}</span>} />
           <KV k={debt.direction === 'i_owe' ? 'Кто дал' : 'Кому дал'} v={debt.counterparty} />
-          <KV k={debt.direction === 'i_owe' ? 'На что' : 'Чьи деньги'} v={debt.scope === 'business' ? `Бизнес · ${d.businesses.find((b) => b.id === debt.businessId)?.name ?? '?'}` : 'Личное'} />
-          {debt.purpose && <KV k="Заметка" v={debt.purpose} />}
+          <KV k={debt.direction === 'i_owe' ? 'На что' : 'Чьи деньги'} v={ownerLabel(debt, d.businesses)} />
+          {debt.purpose && <KV k={debt.direction === 'i_owe' ? 'На что именно' : 'Заметка'} v={debt.purpose} />}
           <KV k="Проценты" v={<span className="pos">нет</span>} />
         </section>
         <ProgressBar ratio={debt.amount > 0 ? 1 - rem / debt.amount : 0} />
@@ -156,18 +160,19 @@ function DebtFormBody({ d, existing }: { d: Data; existing?: Debt }) {
   const [currency, setCurrency] = useState<Currency>(existing?.currency ?? 'KGS');
   const [dueDate, setDueDate] = useState(existing?.dueDate ?? '');
   const [monthly, setMonthly] = useState(existing?.monthly ?? false);
-  const [owner, setOwner] = useState(existing?.scope === 'business' ? `b${existing.businessId}` : params.get('biz') ? `b${params.get('biz')}` : 'personal');
+  const [owner, setOwner] = useState<string | null>(existing ? ownerOf(existing) : params.get('biz') ? `b${params.get('biz')}` : null);
+  const ownerValue = owner ?? (direction === 'owed_to_me' ? 'personal' : null);
   const ops = existing ? d.txs.filter((t) => t.debtId === existing.id) : [];
   const opening = ops.find((t) => t.type === 'debt_take' || t.type === 'debt_give');
   const a = parseAmountInput(amount);
-  const valid = counterparty.trim() && a && a > 0;
-  const missing = !counterparty.trim() ? 'Укажите, кто дал или кому дали' : !amount.trim() ? 'Введите сумму' : !a ? 'Сумма не распознана — пишите цифрами, например 15000' : null;
+  const valid = counterparty.trim() && a && a > 0 && ownerValue != null;
+  const missing = !counterparty.trim() ? 'Укажите, кто дал или кому дали' : !amount.trim() ? 'Введите сумму' : !a ? 'Сумма не распознана — пишите цифрами, например 15000' : ownerValue == null ? 'Выберите, на что долг: личное или бизнес' : null;
 
   async function save() {
-    if (!valid) return;
+    if (!valid || ownerValue == null) return;
     const data = {
       direction, counterparty: counterparty.trim(), purpose: purpose.trim() || undefined, amount: a!, currency, dueDate: dueDate || undefined, monthly,
-      scope: owner === 'personal' ? 'personal' as const : 'business' as const, businessId: owner === 'personal' ? undefined : Number(owner.slice(1)),
+      ...ownerFields(ownerValue),
     };
     if (existing) {
       const before = await debtLeft(existing.id!);
@@ -190,13 +195,7 @@ function DebtFormBody({ d, existing }: { d: Data; existing?: Debt }) {
       <main className="content">
         {ops.length === 0 && <Segmented<Dir> value={direction} onChange={setDirection} label="Направление" options={[{ value: 'i_owe', label: 'Я должен' }, { value: 'owed_to_me', label: 'Мне должны' }]} />}
         <label className="field"><span>{direction === 'i_owe' ? 'Кто дал в долг' : 'Кому я дал'}</span><input className="input" value={counterparty} onChange={(e) => setCounterparty(e.target.value)} placeholder="Имя" /></label>
-        <label className="field"><span>{direction === 'i_owe' ? 'На что пошли деньги' : 'Чьи деньги дал'}</span>
-          <select className="input" value={owner} onChange={(e) => setOwner(e.target.value)}>
-            <option value="personal">Личное — семья, дом, личные траты</option>
-            {d.businesses.filter((b) => b.status !== 'closed' || `b${b.id}` === owner).map((b) => <option key={b.id} value={`b${b.id}`}>Бизнес · {b.name}</option>)}
-          </select>
-        </label>
-        <label className="field"><span>Заметка</span><input className="input" value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="например, ремонт кофейни" /></label>
+        <DebtPurpose title={direction === 'i_owe' ? 'На что взяли деньги' : 'Чьи деньги дали'} value={ownerValue} onChange={setOwner} businesses={d.businesses} detail={purpose} onDetail={setPurpose} />
         {ops.length === 0 && <Segmented<Currency> value={currency} onChange={setCurrency} label="Валюта" options={[{ value: 'KGS', label: 'Сом' }, { value: 'USD', label: 'Доллар' }]} />}
         {opening ? <p className="caption">Сумма: <Money v={existing!.amount} cur={existing!.currency} />. Деньги прошли по счёту, поэтому сумма меняется в <Link to={`/tx/${opening.id}`}>самой операции</Link> — вместе с остатком счёта.</p>
           : <label className="field"><span>Сумма долга</span><input className="input big" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" /></label>}
