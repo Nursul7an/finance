@@ -126,6 +126,19 @@ function HomeReady({ d }: { d: Data }) {
           </Link>
         ) : null}
 
+        <Link className="card" to="/debts" aria-label="Долги, открыть">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="label">Долги</span>
+            <IconChevron className="chev" />
+          </div>
+          {s.capital.liabilities > 0 || s.capital.receivables > 0 ? (
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+              <span><span className="caption" style={{ display: 'block' }}>Я должен</span><b className="num acc"><Money v={s.capital.liabilities} bare /> сом</b></span>
+              <span style={{ textAlign: 'right' }}><span className="caption" style={{ display: 'block' }}>Мне должны</span><b className="num pos"><Money v={s.capital.receivables} bare /> сом</b></span>
+            </div>
+          ) : <span className="muted" style={{ fontSize: 14 }}>Открытых долгов нет</span>}
+        </Link>
+
         <Link className="card" to="/capital" aria-label="Из чего капитал, открыть">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="label">Из чего капитал</span>

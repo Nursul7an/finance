@@ -54,6 +54,7 @@ export default function Wallets() {
             ))}
           </section>
         ))}
+        {!onboarding && d.wallets.filter((w) => !w.archived).length > 1 && <Link className="btn ghost small" to="/add?type=transfer">⇄ Перевести между счетами</Link>}
         <Link className="dashed" to={`/wallets/new${onboarding ? '?onboarding=1' : ''}`}><IconPlus style={{ color: 'var(--accent)' }} />Добавить счёт</Link>
         {onboarding && (
           <section className="card">
@@ -151,6 +152,8 @@ function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
         <label className="switch"><span>Можно потратить сразу<span className="caption" style={{ display: 'block' }}>Входит в подушку безопасности. Снимите для вклада, который нельзя забрать быстро.</span></span><input type="checkbox" checked={liquid} onChange={(e) => setLiquid(e.target.checked)} /></label>
         <label className="field"><span>{existing ? 'Начальный остаток' : 'Остаток сейчас'}, {currency === 'KGS' ? 'сом' : '$'}</span><input className="input big" inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0" /></label>
         {existing && (
+          <>
+          {!existing.archived && d.wallets.filter((w) => !w.archived).length > 1 && <Link className="btn ghost small" to={`/add?type=transfer&from=${existing.id}`}>⇄ Перевести с этого счёта</Link>}
           <section className="card">
             <div style={{ fontWeight: 800 }}>Сверить с банком</div>
             <div className="muted" style={{ fontSize: 14 }}>В приложении сейчас: <b>{fmtMoney(balance, existing.currency)}</b> = начальный остаток + {used ? 'все операции по счёту' : 'операций пока нет'}{lastOps[0] ? `, последняя — ${lastOps[0].date.split('-').reverse().join('.')}` : ''}.</div>
@@ -165,6 +168,7 @@ function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
             )}
             {diff === 0 && <p className="caption pos" style={{ margin: 0 }}>Совпадает ✓</p>}
           </section>
+          </>
         )}
         {existing && <p className="caption">Текущий остаток = начальный + все операции по счёту. Если «Начальный остаток» поменять на сумму с карты, а операции уже есть — они посчитаются второй раз. Для этого есть «Сверить с банком».</p>}
         {existing && <button className="btn danger small" onClick={remove}>{used ? (existing.archived ? 'Вернуть из скрытых' : 'Скрыть счёт') : 'Удалить счёт'}</button>}

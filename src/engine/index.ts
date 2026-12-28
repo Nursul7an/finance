@@ -550,11 +550,14 @@ export function alerts(d: Data, today: string, lastTxCreated: string | null): Al
   for (const debt of d.debts) {
     if (debt.closed || !debt.dueDate) continue;
     const left = daysBetween(today, debt.dueDate);
-    if (left >= 0 && left <= 7 && debtRemaining(debt, d.txs, d.settings.rate) > 0) {
+    if (left <= 7 && debtRemaining(debt, d.txs, d.settings.rate) > 0) {
+      const mine = debt.direction === 'i_owe';
       out.push({
-        id: `debt-${debt.id}-${debt.dueDate}`,
-        text: debt.direction === 'i_owe' ? `Срок возврата долга через ${left} дн.` : `Срок, когда вам должны вернуть долг, — через ${left} дн.`,
-        to: '/debts',
+        id: `debt-${debt.id}-${debt.dueDate}${left < 0 ? '-late' : ''}`,
+        text: left < 0 ? (mine ? 'Срок возврата вашего долга прошёл.' : 'Срок, когда вам должны были вернуть долг, прошёл.')
+          : left === 0 ? (mine ? 'Сегодня срок возврата долга.' : 'Сегодня вам должны вернуть долг.')
+          : mine ? `Срок возврата долга через ${left} дн.` : `Срок, когда вам должны вернуть долг, — через ${left} дн.`,
+        to: `/debts/${debt.id}`,
       });
     }
   }

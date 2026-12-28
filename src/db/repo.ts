@@ -2,7 +2,7 @@ import { db } from './db';
 import { DEFAULT_GOAL, DEFAULT_SETTINGS } from './db';
 import type { Debt, Goal, Settings, Transaction, Asset } from './types';
 import type { Data } from '../engine';
-import { capital } from '../engine';
+import { capital, debtRemaining } from '../engine';
 import { isoDate } from '../lib/dates';
 
 export async function getSettings(): Promise<Settings> {
@@ -50,6 +50,33 @@ export async function addDebtWithMoney(debt: Omit<Debt, 'id' | 'createdAt'>, tx:
   await db.transaction('rw', db.debts, db.transactions, async () => {
     const debtId = (await db.debts.add({ ...debt, createdAt: isoDate() } as Debt)) as number;
     await db.transactions.add({ ...tx, debtId, createdAt: new Date().toISOString() } as Transaction);
+  });
+}
+
+/** Остаток долга по базе */
+export async function debtLeft(debtId: number): Promise<number | null> {
+  const debt = await db.debts.get(debtId);
+  if (!debt) return null;
+  return debtRemaining(debt, await db.transactions.where('debtId').equals(debtId).toArray(), (await getSettings()).rate);
+}
+
+/**
+ * После изменения операций по долгу: возвращён весь — закрыть; был возвращён, а теперь нет — открыть снова.
+ * before — остаток до изменения: долг, закрытый вручную с остатком (простили), сам не открывается.
+ */
+export async function settleDebt(debtId: number, before: number | null): Promise<void> {
+  const debt = await db.debts.get(debtId);
+  const after = await debtLeft(debtId);
+  if (!debt || after == null) return;
+  if (after <= 0 && !debt.closed) await db.debts.update(debtId, { closed: true });
+  else if (after > 0 && debt.closed && before != null && before <= 0) await db.debts.update(debtId, { closed: false });
+}
+
+/** Удалить долг вместе с движениями денег по нему: остатки счетов — как будто долга не было */
+export async function deleteDebt(debtId: number): Promise<void> {
+  await db.transaction('rw', db.debts, db.transactions, async () => {
+    await db.transactions.where('debtId').equals(debtId).delete();
+    await db.debts.delete(debtId);
   });
 }
 

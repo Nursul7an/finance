@@ -61,6 +61,8 @@ export default function Operations() {
     return { total: items.reduce((s, x) => s + toKgs(x.v, x.w.currency, d.settings.rate), 0), items };
   }, [d, filter]);
 
+  const openDebts = d ? d.debts.filter((x) => !x.closed).length : 0;
+
   const groups = useMemo(() => {
     const g: { date: string; items: Transaction[] }[] = [];
     for (const t of list.slice(0, limit)) {
@@ -105,6 +107,13 @@ export default function Operations() {
               {available.items.map(({ w, v }) => <span key={w.id}>{w.name} <Money v={v} cur={w.currency} /></span>)}
             </div>
           </Link>
+        )}
+
+        {d && (
+          <div className="btn-row">
+            <Link className="btn ghost small" to={d.wallets.filter((w) => !w.archived).length > 1 ? '/add?type=transfer' : '/wallets/new'}>⇄ Перевести</Link>
+            <Link className="btn ghost small" to="/debts">Долги{openDebts ? ` · ${openDebts}` : ''}</Link>
+          </div>
         )}
 
         {totals ? (

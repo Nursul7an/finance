@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { CloseBar, KV, Missing, Picker, Segmented, useToast } from '../ui/components';
+import { CloseBar, KV, Missing, Money, Picker, Segmented, useToast } from '../ui/components';
 import { IconCamera, IconMic, IconSpark } from '../ui/icons';
 import { useData, useOnline } from '../ui/useData';
 import { db } from '../db/db';
-import { addDebtWithMoney, addTransaction, takeSnapshot } from '../db/repo';
+import { addDebtWithMoney, addTransaction, debtLeft, settleDebt, takeSnapshot } from '../db/repo';
 import { downscale } from '../lib/image';
 import { convert, fmtNum, parseAmountInput } from '../lib/money';
 import { fmtDate, isoDate, addDays } from '../lib/dates';
 import { INCOME_KIND } from '../lib/txview';
-import { debtRemaining, isPassive, type Data } from '../engine';
+import { debtRemaining, isPassive, walletBalances, type Data } from '../engine';
 import type { Currency, Draft, IncomeKind, Scope, Transaction, TxType, Wallet } from '../db/types';
 
 type Main = 'expense' | 'income' | 'transfer' | 'debt';
@@ -112,6 +112,8 @@ function AddForm({ d }: { d: Data }) {
       || x.createdAt.localeCompare(y.createdAt));
     return list.find((w) => cur && w.currency === cur && w.liquid) ?? list.find((w) => cur && w.currency === cur) ?? list.find((w) => w.liquid) ?? list[0];
   };
+  /** Если счетов два, «Куда» очевидно */
+  const onlyOther = (fromId?: number) => { const rest = activeWallets.filter((w) => w.id !== fromId); return rest.length === 1 ? rest[0].id : undefined; };
   const defaultCategory = (t: TxType, sc: Scope) => {
     const key = t === 'income' ? (sc === 'business' ? 'b_revenue' : 'salary') : sc === 'business' ? 'b_other' : 'other';
     return d.categories.find((c) => c.key === key)?.id;
@@ -128,13 +130,18 @@ function AddForm({ d }: { d: Data }) {
       setCategoryId(editing.categoryId); setScope(editing.type === 'income' && passiveBiz(editing.businessId) ? 'business' : editing.scope); setBusinessId(editing.businessId);
       setIncomeKind(editing.incomeKind ?? 'active'); setDate(editing.date); setNote(editing.note ?? '');
       setDebtId(editing.debtId); setSource(editing.source); setConfidence(editing.aiConfidence);
+      const own = d.debts.find((x) => x.id === editing.debtId);
+      if (own) { setCounterparty(own.counterparty); setDueDate(own.dueDate ?? ''); setDebtFor(own.scope === 'business' ? `b${own.businessId}` : 'personal'); }
       return;
     }
     const biz = params.get('biz') ? Number(params.get('biz')) : undefined;
     const sc: Scope = biz != null ? 'business' : 'personal';
     const t = (params.get('type') as TxType) || 'expense';
     setScope(sc); setBusinessId(biz);
-    setWalletId(defaultWallet(sc, biz)?.id);
+    const forDebt = d.debts.find((x) => x.id === Number(params.get('debt')));
+    const from = activeWallets.find((w) => w.id === Number(params.get('from'))) ?? defaultWallet(sc, biz, forDebt?.currency);
+    setWalletId(from?.id);
+    if (t === 'transfer') setToWalletId(onlyOther(from?.id));
     const catKey = params.get('cat');
     setCategoryId(catKey ? d.categories.find((c) => c.key === catKey)?.id : passiveBiz(biz) ? payoutCategory(biz) : defaultCategory(t, sc));
     if (passiveBiz(biz)) setIncomeKind('passive');
@@ -160,6 +167,7 @@ function AddForm({ d }: { d: Data }) {
   // при смене типа — подходящая категория
   const switchMain = (m: Main) => {
     setMain(m); setTouched(true);
+    if (m === 'transfer' && toWalletId == null) setToWalletId(onlyOther(walletId));
     if (m !== 'income' && scope === 'business' && passiveBiz(businessId)) {
       // в вложение можно только получать выплаты — расход и прочее идут как личные
       setScope('personal'); setBusinessId(undefined);
@@ -264,11 +272,20 @@ function AddForm({ d }: { d: Data }) {
     r.start();
   }
 
-  const openDebts = d.debts.filter((x) => !x.closed && (debtMode === 'debt_repay' ? x.direction === 'i_owe' : x.direction === 'owed_to_me'));
+  const openDebts = d.debts.filter((x) => (!x.closed || x.id === editing?.debtId) && (debtMode === 'debt_repay' ? x.direction === 'i_owe' : x.direction === 'owed_to_me'));
   const needsNewDebt = main === 'debt' && (debtMode === 'debt_take' || debtMode === 'debt_give');
   // по умолчанию долг относится к тому, чей счёт: касса бизнеса → бизнес
   const debtForValue = debtFor ?? (wallet?.scope === 'business' && wallet.businessId != null ? `b${wallet.businessId}` : 'personal');
   const debtForLabel = debtForValue === 'personal' ? 'Личное' : `Бизнес · ${d.businesses.find((b) => `b${b.id}` === debtForValue)?.name ?? '?'}`;
+  // остатки до и после — без учёта самой редактируемой операции
+  const balBefore = useMemo(() => walletBalances(d.wallets, editing ? d.txs.filter((t) => t.id !== editing.id) : d.txs), [d.wallets, d.txs, editing]);
+  const pickedDebt = main === 'debt' && !needsNewDebt ? d.debts.find((x) => x.id === debtId) : undefined;
+  const pickedLeft = pickedDebt ? debtRemaining(pickedDebt, editing ? d.txs.filter((t) => t.id !== editing.id) : d.txs, d.settings.rate) : 0;
+  const received = main === 'transfer' && wallet && toWallet && amount
+    ? (wallet.currency === toWallet.currency ? amount : parseAmountInput(toAmountStr) ?? convert(amount, wallet.currency, toWallet.currency, d.settings.rate)) : 0;
+  const goesOut = main === 'expense' || main === 'transfer' || type === 'debt_give' || type === 'debt_repay';
+  const shortBy = !isAsset && goesOut && wallet && amount ? amount - (balBefore.get(wallet.id!) ?? 0) : 0;
+  const overpay = pickedDebt && wallet && amount ? convert(amount, wallet.currency, pickedDebt.currency, d.settings.rate) - pickedLeft : 0;
   const valid = !!amount && amount > 0 && !!wallet
     && (main !== 'transfer' || (!!toWallet && toWallet.id !== wallet.id))
     && (!needsNewDebt || !!counterparty.trim())
@@ -303,11 +320,21 @@ function AddForm({ d }: { d: Data }) {
         }
       }
       if (editing) {
-        await db.transactions.update(editing.id!, { ...base, debtId: editing.debtId, toAmount: base.toAmount, toWalletId: base.toWalletId });
-        if (editing.debtId && (type === 'debt_take' || type === 'debt_give')) {
+        const nextDebt = main === 'debt' ? (needsNewDebt ? editing.debtId : debtId) : undefined;
+        const touchedDebts = [...new Set([editing.debtId, nextDebt])].filter((x): x is number => x != null);
+        const before = new Map<number, number | null>();
+        for (const x of touchedDebts) before.set(x, await debtLeft(x));
+        await db.transactions.update(editing.id!, { ...base, debtId: nextDebt, toAmount: base.toAmount, toWalletId: base.toWalletId });
+        if (needsNewDebt && editing.debtId) {
           const debt = d.debts.find((x) => x.id === editing.debtId);
-          if (debt) await db.debts.update(debt.id!, { amount: convert(amount, wallet.currency, debt.currency, d.settings.rate) });
+          if (debt) await db.debts.update(debt.id!, {
+            // долг мог быть увеличен отдельно — меняем на разницу, а не затираем
+            amount: Math.max(0, debt.amount + convert(amount, wallet.currency, debt.currency, d.settings.rate) - convert(editing.amount, editing.currency, debt.currency, d.settings.rate)),
+            counterparty: counterparty.trim(), dueDate: dueDate || undefined,
+            scope: debtForValue === 'personal' ? 'personal' : 'business', businessId: debtForValue === 'personal' ? undefined : Number(debtForValue.slice(1)),
+          });
         }
+        for (const x of touchedDebts) await settleDebt(x, before.get(x) ?? null);
       } else if (needsNewDebt) {
         await addDebtWithMoney({
           direction: type === 'debt_take' ? 'i_owe' : 'owed_to_me', counterparty: counterparty.trim(), purpose: note.trim() || undefined,
@@ -317,11 +344,7 @@ function AddForm({ d }: { d: Data }) {
         }, base);
       } else {
         await addTransaction({ ...base, debtId: main === 'debt' ? debtId : undefined });
-        if (main === 'debt' && debtId) {
-          const debt = d.debts.find((x) => x.id === debtId)!;
-          const after = debtRemaining(debt, [...d.txs, { ...base, id: -1, createdAt: '', debtId } as Transaction], d.settings.rate);
-          if (after <= 0) await db.debts.update(debtId, { closed: true });
-        }
+        if (main === 'debt' && debtId) await settleDebt(debtId, null);
       }
       if (queueId) await db.queue.delete(queueId);
       await takeSnapshot();
@@ -334,7 +357,9 @@ function AddForm({ d }: { d: Data }) {
 
   async function remove() {
     if (!editing || !confirm('Удалить операцию?')) return;
+    const before = editing.debtId ? await debtLeft(editing.debtId) : null;
     await db.transactions.delete(editing.id!);
+    if (editing.debtId) await settleDebt(editing.debtId, before);
     if (editing.debtId && (editing.type === 'debt_take' || editing.type === 'debt_give')) {
       const others = d.txs.filter((t) => t.debtId === editing.debtId && t.id !== editing.id);
       if (others.length === 0) await db.debts.delete(editing.debtId);
@@ -353,6 +378,7 @@ function AddForm({ d }: { d: Data }) {
   // для дохода — ещё выплаты от вложений
   const incomeScopeOptions = [...scopeOptions, ...d.businesses.filter((b) => b.status !== 'closed' && isPassive(b)).map((b) => ({ value: `b${b.id}`, label: `Выплата · ${b.name}`, sub: 'вложил деньги — пассивный доход' }))];
   const walletLabel = (w?: Wallet) => (w ? `${w.name}${w.currency === 'USD' ? ' · $' : ''}` : 'Выбрать');
+  const walletSub = (w: Wallet) => <>{w.scope === 'business' ? `Бизнес · ${d.businesses.find((b) => b.id === w.businessId)?.name ?? ''}` : 'Личное'} · <Money v={balBefore.get(w.id!) ?? 0} cur={w.currency} /></>;
 
   if (phase === 'reading') {
     return (
@@ -435,7 +461,7 @@ function AddForm({ d }: { d: Data }) {
             <span className="k">Сумма</span>
             <span className="v">
               <input className="num" inputMode="decimal" placeholder="0" value={amountStr} aria-label="Сумма"
-                onChange={(e) => { setAmountStr(e.target.value); setTouched(true); }}
+                onChange={(e) => { setAmountStr(e.target.value); setToAmountStr(''); setTouched(true); }}
                 style={{ background: 'none', border: 0, outline: 'none', textAlign: 'right', fontWeight: 700, fontSize: 17, width: 150 }} />
               {currency === 'USD' ? '$' : 'сом'}
             </span>
@@ -462,10 +488,18 @@ function AddForm({ d }: { d: Data }) {
           ) : (
             <KV k="Долг" v={debt ? debt.counterparty : openDebts.length ? 'Выбрать' : 'Нет открытых'} onClick={() => setPicker('debt')} />
           ))}
+          {pickedDebt && wallet && (
+            <KV k="Осталось по долгу" v={<><Money v={pickedLeft} cur={pickedDebt.currency} />{pickedLeft > 0 && <span className="link" style={{ fontSize: 13, marginLeft: 8 }}>весь</span>}</>}
+              onClick={pickedLeft > 0 ? () => { setAmountStr(fmtNum(convert(pickedLeft, pickedDebt.currency, wallet.currency, d.settings.rate))); setTouched(true); } : undefined} />
+          )}
 
           <KV k="Дата" v={date === isoDate() ? 'Сегодня' : date === addDays(isoDate(), -1) ? 'Вчера' : fmtDate(date)} onClick={() => setPicker('date')} />
           <KV k={main === 'transfer' ? 'Откуда' : 'Счёт'} v={walletLabel(wallet)} onClick={() => setPicker('wallet')} />
           {main === 'transfer' && <KV k="Куда" v={walletLabel(toWallet)} onClick={() => setPicker('to')} />}
+          {main === 'transfer' && toWallet && (
+            <button type="button" className="link" style={{ alignSelf: 'flex-end', fontSize: 14, minHeight: 44 }}
+              onClick={() => { setWalletId(toWalletId); setToWalletId(walletId); setToAmountStr(''); setTouched(true); }}>⇅ Поменять местами</button>
+          )}
           {main === 'transfer' && wallet && toWallet && wallet.currency !== toWallet.currency && (
             <label className="kv"><span className="k">Зачислено</span>
               <span className="v"><input className="num" inputMode="decimal" value={toAmountStr} aria-label="Сумма зачисления"
@@ -478,6 +512,14 @@ function AddForm({ d }: { d: Data }) {
               style={{ background: 'none', border: 0, outline: 'none', textAlign: 'right', fontWeight: 600, fontSize: 15, width: 190 }} /></label>
         </section>
 
+        {main === 'transfer' && wallet && toWallet && toWallet.id !== wallet.id && !!amount && (
+          <section className="card" style={{ gap: 0, paddingTop: 4, paddingBottom: 4 }} aria-label="Остатки после перевода">
+            <KV k={wallet.name} v={<span><Money v={balBefore.get(wallet.id!) ?? 0} bare /> → <Money v={(balBefore.get(wallet.id!) ?? 0) - amount} cur={wallet.currency} /></span>} />
+            <KV k={toWallet.name} v={<span><Money v={balBefore.get(toWallet.id!) ?? 0} bare /> → <Money v={(balBefore.get(toWallet.id!) ?? 0) + received} cur={toWallet.currency} /></span>} />
+          </section>
+        )}
+        {shortBy > 0 && wallet && <p className="caption" style={{ color: 'var(--accent)' }}>На счёте «{wallet.name}» не хватает <Money v={shortBy} cur={wallet.currency} />: остаток уйдёт в минус. Проверьте сумму и счёт.</p>}
+        {overpay > 0 && pickedDebt && <p className="caption" style={{ color: 'var(--accent)' }}>Это больше остатка долга на <Money v={overpay} cur={pickedDebt.currency} />. Долг закроется, лишнее в долг не запишется.</p>}
         {main === 'expense' && categoryId === sadaqa?.id && <p className="caption">Садака учитывается в плане месяца.</p>}
         {main === 'transfer' && <p className="caption">Перевод между своими счетами — не доход и не расход. Перевод с личного счёта на счёт бизнеса — взнос, обратно — изъятие.</p>}
         {main === 'debt' && <p className="caption">{needsNewDebt
@@ -509,14 +551,14 @@ function AddForm({ d }: { d: Data }) {
         options={(Object.keys(INCOME_KIND) as IncomeKind[]).map((k) => ({ value: k, label: INCOME_KIND[k], sub: KIND_HINT[k] }))} onPick={touch(setIncomeKind)} />
       <Picker open={picker === 'wallet'} onClose={() => setPicker(null)} title="Счёт" value={walletId}
         footer={<button className="btn ghost small" onClick={() => nav('/wallets/new')}>+ Новый счёт</button>}
-        options={activeWallets.map((w) => ({ value: w.id!, label: walletLabel(w), sub: w.scope === 'business' ? `Бизнес · ${d.businesses.find((b) => b.id === w.businessId)?.name ?? ''}` : 'Личное' }))} onPick={touch(setWalletId)} />
+        options={activeWallets.map((w) => ({ value: w.id!, label: walletLabel(w), sub: walletSub(w) }))} onPick={touch((v: number) => { setWalletId(v); setToAmountStr(''); if (main === 'transfer' && v === toWalletId) setToWalletId(onlyOther(v)); })} />
       <Picker open={picker === 'to'} onClose={() => setPicker(null)} title="Куда" value={toWalletId}
         footer={<button className="btn ghost small" onClick={() => nav('/wallets/new')}>+ Новый счёт</button>}
-        options={activeWallets.filter((w) => w.id !== walletId).map((w) => ({ value: w.id!, label: walletLabel(w), sub: w.scope === 'business' ? 'Бизнес' : 'Личное' }))} onPick={touch(setToWalletId)} />
+        options={activeWallets.filter((w) => w.id !== walletId).map((w) => ({ value: w.id!, label: walletLabel(w), sub: walletSub(w) }))} onPick={touch((v: number) => { setToWalletId(v); setToAmountStr(''); })} />
       <Picker open={picker === 'debtFor'} onClose={() => setPicker(null)} title={debtMode === 'debt_take' ? 'На что пошли деньги' : 'Чьи деньги дали'} value={debtForValue}
         options={scopeOptions.map((o) => ({ ...o, sub: o.value === 'personal' ? 'семья, дом, личные траты' : 'долг бизнеса — виден в его деталях' }))} onPick={touch(setDebtFor)} />
       <Picker open={picker === 'debt'} onClose={() => setPicker(null)} title="Долг" value={debtId}
-        options={openDebts.map((x) => ({ value: x.id!, label: x.counterparty, sub: x.purpose }))} onPick={touch(setDebtId)} />
+        options={openDebts.map((x) => ({ value: x.id!, label: x.counterparty, sub: <>осталось <Money v={debtRemaining(x, d.txs, d.settings.rate)} cur={x.currency} />{x.purpose ? ` · ${x.purpose}` : ''}{x.dueDate ? ` · до ${fmtDate(x.dueDate)}` : ''}</> }))} onPick={touch(setDebtId)} />
       <DatePickerSheet open={picker === 'date'} value={date} onClose={() => setPicker(null)} onPick={touch(setDate)} />
       {toast}
     </div>

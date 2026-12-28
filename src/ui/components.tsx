@@ -112,7 +112,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
 }
 
 export function Picker<T extends string | number>({ open, onClose, title, value, options, onPick, footer }: {
-  open: boolean; onClose: () => void; title: string; value: T | undefined; options: { value: T; label: string; sub?: string }[]; onPick: (v: T) => void; footer?: ReactNode;
+  open: boolean; onClose: () => void; title: string; value: T | undefined; options: { value: T; label: string; sub?: ReactNode }[]; onPick: (v: T) => void; footer?: ReactNode;
 }) {
   return (
     <Sheet open={open} onClose={onClose} title={title}>
