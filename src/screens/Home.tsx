@@ -7,7 +7,8 @@ import { usePrivacy } from '../ui/privacy';
 import { useData } from '../ui/useData';
 import { lookups, txView } from '../lib/txview';
 import { fmtDec, fmtMoney } from '../lib/money';
-import { isoDate } from '../lib/dates';
+import { fmtDate, isoDate } from '../lib/dates';
+import { zakat } from '../engine/zakat';
 import { lastTxCreated, saveSettings } from '../db/repo';
 import { db } from '../db/db';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -41,6 +42,7 @@ function HomeReady({ d }: { d: Data }) {
   const s = useMemo(() => summarize(d, today), [d, today]);
   const l = useMemo(() => lookups(d), [d]);
   const recent = useMemo(() => [...d.txs].sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).slice(0, 3), [d.txs]);
+  const zk = useMemo(() => zakat(d, today), [d, today]);
   const tip = useDailyAlert(d);
   const review = useLiveQuery(() => db.reviews.orderBy('month').last(), []);
   const target = d.goal?.savingsRateTarget ?? 0.7;
@@ -139,6 +141,18 @@ function HomeReady({ d }: { d: Data }) {
               <span style={{ textAlign: 'right' }}><span className="caption" style={{ display: 'block' }}>Мне должны</span><b className="num pos"><Money v={s.capital.receivables} bare /> сом</b></span>
             </div>
           ) : <span className="muted" style={{ fontSize: 14 }}>Открытых долгов нет</span>}
+        </Link>
+
+        <Link className="card" to="/zakat" aria-label="Садака и зекет, открыть">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="label">Садака и зекет</span>
+            <IconChevron className="chev" />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+            <span><span className="caption" style={{ display: 'block' }}>Садака, месяц</span><b className="num"><Pct v={s.sadaqa.ratio} digits={0} /></b></span>
+            <span style={{ textAlign: 'right' }}><span className="caption" style={{ display: 'block' }}>{zk.owed > 0 ? 'Зекет, осталось' : zk.hawlEnd ? `Зекет к ${fmtDate(zk.hawlEnd)}` : 'Зекет'}</span>
+              <b className="num acc">{zk.owed > 0 ? <><Money v={zk.owed} bare /> сом</> : zk.nisab == null ? 'рассчитать' : <><Money v={zk.amount} bare /> сом</>}</b></span>
+          </div>
         </Link>
 
         <Link className="card" to="/capital" aria-label="Из чего капитал, открыть">

@@ -114,9 +114,21 @@ const DEFAULT_CATEGORIES: Omit<Category, 'id'>[] = [
 ];
 
 /** Первичное заполнение: настройки и встроенные категории */
+/** Постоянный id: на всех устройствах это одна и та же запись, без дублей при синхронизации */
+const ZAKAT_CATEGORY: Category = { id: 101, key: 'zakat', name: 'Зекет', kind: 'expense', scope: 'personal' };
+
+/** Категория появилась позже остальных — добавить тем, у кого её ещё нет */
+export async function ensureZakatCategory(d: FinanceDB = db): Promise<void> {
+  await d.transaction('rw', d.categories, async () => {
+    if (await d.categories.filter((c) => c.key === 'zakat').count()) return;
+    await d.categories.add(ZAKAT_CATEGORY);
+  });
+}
+
 export async function ensureSeed(d: FinanceDB = db): Promise<void> {
   await d.transaction('rw', d.meta, d.categories, async () => {
     if (!(await d.meta.get('settings'))) await d.meta.put({ key: 'settings', value: DEFAULT_SETTINGS });
     if ((await d.categories.count()) === 0) await d.categories.bulkAdd(DEFAULT_CATEGORIES as Category[]);
   });
+  await ensureZakatCategory(d);
 }

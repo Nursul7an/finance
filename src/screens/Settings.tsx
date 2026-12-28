@@ -114,6 +114,7 @@ function SettingsBody({ d }: { d: Data }) {
         <section className="card" style={{ gap: 0, paddingTop: 4, paddingBottom: 4 }}>
           <KV k="Цель капитала" v={`${fmtMoney(goal.targetUsd, 'USD')} к ${goal.year}`} to="/goal" />
           <KV k="Садака в месяц" v={s.sadaqa ? fmtMoney(s.sadaqa.amount, s.sadaqa.currency) : 'не задана'} to="/sadaqa" />
+          <KV k="Зекет" v="расчёт" to="/zakat" />
           <KV k="Счета" v={String(d.wallets.filter((w) => !w.archived).length)} to="/wallets" />
           <KV k="Активы" v={String(d.assets.filter((a) => !a.sold).length)} to="/assets" />
           <KV k="Долги" v={String(d.debts.filter((x) => !x.closed).length)} to="/debts" />

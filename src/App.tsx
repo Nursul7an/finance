@@ -11,6 +11,7 @@ import GoalScreen from './screens/Goal';
 import Debts, { DebtDetail, DebtForm } from './screens/Debts';
 import Wallets, { WalletForm } from './screens/Wallets';
 import Assets, { AssetForm } from './screens/Assets';
+import ZakatScreen from './screens/Zakat';
 import Settings, { SadaqaScreen } from './screens/Settings';
 import CapitalScreen from './screens/Capital';
 import SyncScreen from './screens/Sync';
@@ -64,6 +65,7 @@ export default function App() {
           <Route path="/assets/:id" element={<AssetForm />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/sync" element={<SyncScreen />} />
+          <Route path="/zakat" element={<ZakatScreen />} />
           <Route path="/sadaqa" element={<SadaqaScreen />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

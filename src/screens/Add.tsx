@@ -151,6 +151,13 @@ function AddForm({ d }: { d: Data }) {
       setAmountStr(String(Math.round(convert(d.settings.sadaqa.amount, d.settings.sadaqa.currency, w?.currency ?? 'KGS', d.settings.rate) / 100)));
       setNote('Садака');
     }
+    if (catKey === 'zakat') {
+      const w = defaultWallet('personal', undefined, 'KGS');
+      const sum = Number(params.get('sum'));
+      setWalletId(w?.id);
+      if (sum > 0) setAmountStr(fmtNum(convert(sum, 'KGS', w?.currency ?? 'KGS', d.settings.rate)).replace(/\u00a0/g, ' '));
+      setNote('Зекет');
+    }
     if (queueId) {
       db.queue.get(queueId).then((it) => {
         if (!it) return;

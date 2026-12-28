@@ -1,5 +1,6 @@
 /** Сводки движка в виде, пригодном для ИИ: только числа, без имён контрагентов */
 import { businessStats, isPassive, passiveStats, capitalParts, debtRemaining, monthFlows, savingsRate, summarize, type Data, type Metric } from '../engine';
+import { zakat } from '../engine/zakat';
 import { CAPITAL_KIND_LABEL } from '../lib/capitalKinds';
 import { addMonths, isoDate, monthKey } from '../lib/dates';
 import { fromMinor, toKgs } from '../lib/money';
@@ -38,6 +39,10 @@ export function summaryFacts(d: Data, today = isoDate()) {
     пассив_покрывает_расходы_проц: metric(s.passiveCoverage, (v) => pct(v)!),
     пассив_от_цели_проц: metric(s.passiveToTarget, (v) => pct(v)!),
     садака_месяц: { план: som(s.sadaqa.plan), факт: som(s.sadaqa.fact), выполнено_проц: pct(s.sadaqa.ratio) },
+    зекет_ханафи: (() => {
+      const z = zakat(d, today);
+      return { имущество_для_зекета_сом: som(z.base), нисаб_сом: z.nisab == null ? 'цена металла не указана' : som(z.nisab), зекет_сом: z.nisab == null ? null : som(z.amount), обязателен_с: z.hawlEnd ?? 'начало года не указано', осталось_выплатить_сом: som(Math.max(0, z.owed)) };
+    })(),
     цель: s.goal && d.goal && {
       цель_usd: Math.round(d.goal.targetUsd / 100), год: d.goal.year, база: 'капитал без жилья и машины для жизни', пройдено_проц: pct(s.goal.progress),
       откладывать_в_месяц_usd: Math.round(s.goal.monthlyNeedUsd / 100),

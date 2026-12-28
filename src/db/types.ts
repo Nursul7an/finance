@@ -162,6 +162,20 @@ export interface SadaqaPlan {
   day: number; // напомнить до этого числа
 }
 
+export type NisabBase = 'gold' | 'silver';
+
+export interface ZakatSettings {
+  nisab: NisabBase;
+  goldPrice?: number; // за грамм, KGS минимальные единицы
+  silverPrice?: number;
+  priceDate?: string;
+  hawlStart?: string; // начало текущего лунного года
+  since?: string; // с какой даты считать выплаты
+  goods?: number; // товар вне активов, KGS
+  include?: Record<string, boolean>; // 'a1' актив, 'd1' долг — выбор пользователя
+  history?: { date: string; start?: string; amount: number; base: number; nisab: number }[];
+}
+
 export interface Settings {
   rate: number; // USD→KGS × 10 000
   inflation: number; // годовая, 0.108
@@ -173,6 +187,7 @@ export interface Settings {
   lastAlertDate?: string;
   lastBackupAt?: string;
   sadaqa?: SadaqaPlan;
+  zakat?: ZakatSettings;
 }
 
 export interface ChatMessage {

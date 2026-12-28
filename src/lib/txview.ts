@@ -46,6 +46,7 @@ export function txView(t: Transaction, l: Lookups): TxView {
       sign = -1;
       parts.push(cat?.key === 'sadaqa' ? 'Ежемесячно' : 'Расход');
       if (cat?.key === 'sadaqa') tag = 'СД';
+      if (cat?.key === 'zakat') tag = 'ЗК';
       if (t.scope === 'business' && biz) { tag = abbr(biz.name); if (!t.note) title = `${biz.name} — ${cat?.name?.toLowerCase() ?? 'расход'}`; }
       break;
     case 'transfer': {

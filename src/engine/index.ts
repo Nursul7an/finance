@@ -5,6 +5,7 @@
 import type {
   Asset, Business, Category, Debt, Goal, Settings, Snapshot, StructureClass, Transaction, Wallet, IncomeKind,
 } from '../db/types';
+import { zakat } from './zakat';
 import { convert, toKgs, toUsd } from '../lib/money';
 import { addDays, addMonths, daysBetween, daysInMonth, isoDate, monthKey, parseIso } from '../lib/dates';
 
@@ -575,6 +576,10 @@ export function alerts(d: Data, today: string, lastTxCreated: string | null): Al
   if (stale.length && [0, 3, 6, 9].includes(t.getMonth()) && t.getDate() <= 10) {
     out.push({ id: `reval-${month}`, text: `Пора переоценить активы: ${stale.length} с оценкой старше 90 дней.`, to: '/assets' });
   }
+  const zk = zakat(d, today);
+  if (zk.owed > 0) out.push({ id: `zakat-owed-${month}`, text: 'Зекет начислен, но выплачен не полностью.', to: '/zakat' });
+  if (zk.daysLeft != null && zk.daysLeft <= 0) out.push({ id: `zakat-due-${zk.hawlEnd}`, text: 'Лунный год закончился. Проверьте, нужно ли платить зекет.', to: '/zakat' });
+  else if (zk.daysLeft != null && zk.daysLeft <= 14) out.push({ id: `zakat-soon-${zk.hawlEnd}`, text: `Лунный год для зекета закончится через ${zk.daysLeft} дн. Обновите цену металла и остатки.`, to: '/zakat' });
   const sq = sadaqaFact(d, month);
   if (sq.ratio != null && sq.ratio < 1 && t.getDate() >= (d.settings.sadaqa?.day ?? 25)) {
     out.push({ id: `sadaqa-${month}`, text: 'Садака за этот месяц ещё не выплачена полностью.', to: '/add?type=expense&cat=sadaqa' });
