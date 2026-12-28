@@ -8,7 +8,7 @@ import { hasUserData, replaceCloudWithLocal, resetLocalForCloud, syncOnce } from
 import { SupabaseRemote } from './remote';
 
 export type SyncStatus = 'off' | 'signed-out' | 'needs-link' | 'idle' | 'syncing' | 'offline' | 'error';
-export interface SyncState { status: SyncStatus; email?: string; lastAt?: string; error?: string }
+export interface SyncState { status: SyncStatus; email?: string; lastAt?: string; error?: string; /** Состояние уже проверено после запуска */ checked?: boolean; /** Устройство было подключено, но вход истёк */ expired?: boolean }
 
 let state: SyncState = { status: syncConfigured() ? 'signed-out' : 'off' };
 const listeners = new Set<() => void>();
@@ -34,7 +34,8 @@ async function remote() {
 
 export function explainSyncError(e: unknown): string {
   const m = (e as { message?: string })?.message ?? String(e);
-  if (!navigator.onLine || /fetch|network|Failed to fetch|Load failed/i.test(m)) return 'Нет интернета — синхронизируется позже';
+  if (!navigator.onLine) return 'Нет интернета — синхронизируется позже';
+  if (/fetch|network|Load failed/i.test(m)) return 'Сервер облака не отвечает. Проверьте интернет; если он есть — откройте supabase.com: бесплатный проект мог быть приостановлен, нажмите Restore';
   if (/invalid login credentials/i.test(m)) return 'Неверный email или пароль';
   if (/email not confirmed/i.test(m)) return 'Email не подтверждён — откройте письмо от Supabase и нажмите ссылку, затем «Войти»';
   if (/already registered|already exists/i.test(m)) return 'Такой аккаунт уже есть — нажмите «Войти»';
@@ -63,7 +64,9 @@ export async function signUp(email: string, password: string): Promise<boolean> 
 }
 
 /** Что будет при первой синхронизации: 'upload' — облако пустое, отправим данные телефона; 'download' — возьмём из облака; 'conflict' — данные и тут, и там */
-export async function firstSyncPlan(): Promise<'upload' | 'download' | 'conflict'> {
+export async function firstSyncPlan(): Promise<'upload' | 'download' | 'conflict' | 'resume'> {
+  // устройство уже было подключено (истёк вход) — просто продолжаем, ничего не заменяя
+  if ((await db.local.get('linked'))?.value) return 'resume';
   const cloud = await (await remote()).hasData();
   if (!cloud) return 'upload';
   return (await hasUserData(db)) ? 'conflict' : 'download';
@@ -98,18 +101,18 @@ export function syncNow(): Promise<void> {
       if (!syncConfigured()) return set({ status: 'off' });
       const c = await sb();
       const { data } = await c.auth.getSession();
-      if (!data.session) return set({ status: 'signed-out' });
+      if (!data.session) return set({ status: 'signed-out', expired: !!(await db.local.get('linked'))?.value });
       if (!(await db.local.get('linked'))?.value) return set({ status: 'needs-link', email: data.session.user.email });
       if (!navigator.onLine) return set({ status: 'offline', email: data.session.user.email });
       set({ status: 'syncing', email: data.session.user.email });
       await syncOnce(db, new SupabaseRemote(c, data.session.user.id));
       const lastAt = new Date().toISOString();
       await db.local.put({ key: 'lastSync', value: lastAt });
-      set({ status: 'idle', lastAt, error: undefined });
+      set({ status: 'idle', lastAt, error: undefined, expired: false });
     } catch (e) {
       set({ status: navigator.onLine ? 'error' : 'offline', error: explainSyncError(e) });
     }
-  })().finally(() => { running = null; });
+  })().finally(() => { running = null; if (!state.checked) set({ checked: true }); });
   return running;
 }
 
@@ -128,7 +131,9 @@ export async function startSync() {
     if (Object.keys(ev).some((k) => [...parts].some((t) => k.includes(`/${t}/`)))) soon();
   });
   window.addEventListener('online', () => soon(500));
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') soon(500); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') soon(500);
+    else { clearTimeout(timer); void syncNow(); } // приложение сворачивают — отправить сразу, не ждать 3 с
+  });
   setInterval(() => soon(0), 120_000);
   await syncNow();
 }
@@ -140,5 +145,5 @@ export async function signOut() {
     await db.local.clear();
     await db.syncstate.clear();
   });
-  set({ status: 'signed-out', email: undefined, lastAt: undefined, error: undefined });
+  set({ status: 'signed-out', email: undefined, lastAt: undefined, error: undefined, expired: false });
 }

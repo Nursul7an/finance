@@ -33,7 +33,7 @@ export default function SyncScreen() {
   const finish = async () => {
     const plan = await firstSyncPlan();
     if (plan === 'conflict') { setStep('conflict'); return; }
-    await firstSync(plan === 'download');
+    if (plan === 'resume') await syncNow(); else await firstSync(plan === 'download');
     setStep('done');
   };
 
