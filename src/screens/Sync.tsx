@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { TopBar, KV } from '../ui/components';
 import { syncConfigured } from '../sync/config';
-import { explainSyncError, firstSync, firstSyncKeepLocal, firstSyncPlan, signIn, signOut, signUp, syncNow, useSync } from '../sync';
+import { changePassword, explainSyncError, firstSync, firstSyncKeepLocal, firstSyncPlan, signIn, signOut, signUp, syncNow, useSync } from '../sync';
 import { fmtDate } from '../lib/dates';
 
 type Step = 'email' | 'link' | 'conflict' | 'done';
@@ -57,6 +57,7 @@ export default function SyncScreen() {
           </section>
           {s.error && <p className="caption" style={{ color: 'var(--accent)' }}>{s.error}</p>}
           <p className="caption">Каждое изменение уходит в Supabase через несколько секунд, а при открытии приложения забираются изменения с других устройств. Данные в Supabase видны только после входа в ваш аккаунт; ключ Claude API остаётся на телефоне.</p>
+          <PasswordCard email={s.email} />
           <button className="btn" disabled={s.status === 'syncing'} onClick={() => syncNow()}>{s.status === 'syncing' ? 'Синхронизирую…' : 'Синхронизировать сейчас'}</button>
           <button className="btn ghost small" onClick={async () => { if (confirm('Отключить облако на этом телефоне? Данные останутся и здесь, и в облаке.')) { await signOut(); setStep('email'); } }}>Выйти на этом устройстве</button>
         </main>
@@ -111,5 +112,35 @@ export default function SyncScreen() {
         {err && <p className="caption" role="alert" style={{ color: 'var(--accent)' }}>{err}</p>}
       </main>
     </div>
+  );
+}
+
+/** Забыли пароль — задать новый там, где вход ещё действует */
+function PasswordCard({ email }: { email?: string }) {
+  const [open, setOpen] = useState(false);
+  const [pass, setPass] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  async function save() {
+    setBusy(true); setMsg(null);
+    try {
+      await changePassword(pass);
+      setPass(''); setOpen(false);
+      setMsg({ ok: true, text: 'Пароль изменён. На другом устройстве войдите с новым паролем.' });
+    } catch (e) { setMsg({ ok: false, text: explainSyncError(e) }); } finally { setBusy(false); }
+  }
+  return (
+    <section className="card">
+      {!open ? <button className="link" style={{ minHeight: 44 }} onClick={() => { setOpen(true); setMsg(null); }}>Забыли пароль? Задать новый</button> : (
+        <form style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => { e.preventDefault(); if (pass.length >= 8 && !busy) void save(); }}>
+          <input type="text" autoComplete="username" value={email ?? ''} readOnly hidden />
+          <label className="field"><span>Новый пароль, не короче 8 символов</span>
+            <input className="input" type="text" autoComplete="new-password" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={pass} onChange={(e) => setPass(e.target.value)} /></label>
+          <p className="caption" style={{ margin: 0 }}>Старый пароль не нужен. Данные не изменятся. Запишите новый пароль: он виден только сейчас.</p>
+          <button className="btn small" disabled={busy || pass.length < 8}>{busy ? 'Сохраняю…' : 'Сохранить пароль'}</button>
+        </form>
+      )}
+      {msg && <p role="status" className="caption" style={{ margin: 0, color: msg.ok ? 'var(--positive)' : 'var(--accent)' }}>{msg.text}</p>}
+    </section>
   );
 }

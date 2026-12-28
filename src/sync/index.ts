@@ -41,6 +41,8 @@ export function explainSyncError(e: unknown): string {
   if (/already registered|already exists/i.test(m)) return 'Такой аккаунт уже есть — нажмите «Войти»';
   if (/signups not allowed|signup.*disabled/i.test(m)) return 'Регистрация выключена в Supabase — используйте «Войти»';
   if (/password.*(at least|short|weak)/i.test(m)) return 'Пароль слишком короткий — минимум 8 символов';
+  if (/different from the old/i.test(m)) return 'Это и есть ваш текущий пароль — с ним можно войти на другом устройстве';
+  if (/reauthentication|session.*(missing|expired)/i.test(m)) return 'Вход устарел — сменить пароль с этого устройства нельзя';
   if (/rate limit|too many/i.test(m)) return 'Слишком много попыток — подождите минуту';
   if (/relation .* does not exist|records/i.test(m) && /exist/i.test(m)) return 'На сервере нет таблиц — выполните SQL-скрипт в Supabase';
   return m;
@@ -52,6 +54,12 @@ export async function signIn(email: string, password: string) {
   const { error } = await (await sb()).auth.signInWithPassword({ email, password });
   if (error) throw error;
   set({ email, status: 'needs-link', error: undefined });
+}
+
+/** Новый пароль на устройстве, где вход ещё действует: старый не нужен */
+export async function changePassword(password: string) {
+  const { error } = await (await sb()).auth.updateUser({ password });
+  if (error) throw error;
 }
 
 /** Создать аккаунт. false — Supabase требует подтвердить email ссылкой из письма, вход после подтверждения. */
