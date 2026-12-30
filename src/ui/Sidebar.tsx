@@ -3,7 +3,7 @@ import { Link, NavLink } from 'react-router-dom';
 import { IconBriefcase, IconCard, IconDebt, IconGear, IconHand, IconList, IconMountain, IconPlus, IconSpark } from './icons';
 
 /** Граница компьютерной версии; то же число — в styles.css. Телефон, даже на боку, у́же. */
-const WIDE = '(min-width: 1000px)';
+export const WIDE = '(min-width: 1000px)';
 
 export function useWide(): boolean {
   const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);

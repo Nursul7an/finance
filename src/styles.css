@@ -240,6 +240,27 @@ select.input { appearance: none; }
   .ops .amt.pos { color: var(--positive); } .ops .amt.acc { color: var(--accent); }
   .ops tfoot td { border-bottom: 0; color: var(--text-muted); font-size: 13px; }
 
+  /* список и детали рядом; каждая половина прокручивается сама */
+  .split { display: grid; grid-template-columns: minmax(340px, 5fr) minmax(0, 7fr); height: 100dvh; max-width: 1400px; margin: 0 auto; }
+  .split .pane { overflow-y: auto; min-width: 0; }
+  .split .pane-list { border-right: 1px solid var(--line); }
+  .split .screen { max-width: none; min-height: 100%; }
+  .split .content, .split .topbar, .split .bottom-actions { padding-left: 24px; padding-right: 24px; }
+  .split .content, .split .bottom-actions { width: 100%; max-width: 760px; }
+  .split .pane-list .topbar > .icon-btn { display: none; }
+  .split .pane-list .card.active { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .split .pane-list .row.active .name { color: var(--accent); }
+  .pane-empty { height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; padding: 32px; }
+
+  /* окно операции */
+  .modal-backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(5, 10, 12, .7); display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .modal { width: 100%; max-width: 600px; max-height: 100%; overflow-y: auto; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-xl); }
+  .modal .screen { min-height: 0; max-width: none; padding-bottom: 0; }
+  .modal .content, .modal .topbar, .modal .bottom-actions { padding-left: 24px; padding-right: 24px; }
+  .modal .topbar { padding-top: 16px; }
+  .modal .capture button, .modal .capture label { min-height: 52px; flex-direction: row; }
+  .modal .toast { left: 50%; }
+
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .row:hover .name, a.card:hover .label { color: var(--accent); }
 }

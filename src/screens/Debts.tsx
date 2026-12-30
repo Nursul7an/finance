@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { capital, debtLoad, debtRemaining, type Data } from '../engine';
 import { Money, Pct, ProgressBar, Segmented, TopBar, KV, Missing } from '../ui/components';
 import { IconInfo } from '../ui/icons';
 import { DebtPurpose, ownerFields, ownerLabel, ownerOf } from '../ui/DebtPurpose';
+import { useWide } from '../ui/Sidebar';
 import { useData } from '../ui/useData';
 import { db } from '../db/db';
 import { debtLeft, deleteDebt, settleDebt, takeSnapshot } from '../db/repo';
@@ -62,7 +63,7 @@ export default function Debts() {
           const ratio = v.amount > 0 ? 1 - rem / v.amount : 0;
           const when = due(v);
           return (
-            <Link key={v.id} className="card" to={`/debts/${v.id}`}>
+            <NavLink key={v.id} className="card" to={`/debts/${v.id}`}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div style={{ fontWeight: 800, fontSize: 18 }}>{v.counterparty}</div>
                 {when?.late ? <span className="badge">просрочен</span> : when?.soon ? <span className="badge stale">скоро срок</span> : v.closed ? <span className="badge outline">закрыт</span> : null}
@@ -74,7 +75,7 @@ export default function Debts() {
                 <span className="muted">Возвращено <Pct v={ratio} digits={0} /></span>
                 <span style={{ fontWeight: 700 }}>Осталось <Money v={rem} cur={v.currency} /></span>
               </div>
-            </Link>
+            </NavLink>
           );
         })}
         {list.length === 0 && <p className="muted">{use !== 'all' ? 'В этой группе долгов нет.' : showClosed ? 'Закрытых долгов нет.' : dir === 'i_owe' ? 'Вы никому не должны.' : 'Вам никто не должен.'}</p>}
@@ -95,6 +96,7 @@ export function DebtDetail() {
   const { id } = useParams();
   const nav = useNavigate();
   const debt = d?.debts.find((x) => x.id === Number(id));
+  const wide = useWide();
   const l = useMemo(() => (d ? lookups(d) : null), [d]);
   if (!d || !l) return null;
   if (!debt) return <div className="screen"><TopBar title="Долг" back /><main className="content"><p className="muted">Долг не найден.</p></main></div>;
@@ -103,7 +105,7 @@ export function DebtDetail() {
   const repayType = debt.direction === 'i_owe' ? 'debt_repay' : 'debt_collect';
   return (
     <div className="screen">
-      <TopBar title={debt.counterparty} back />
+      <TopBar title={debt.counterparty} back={!wide} />
       <main className="content">
         <section className="card" style={{ gap: 0, paddingTop: 4, paddingBottom: 4 }}>
           <KV k="Направление" v={debt.direction === 'i_owe' ? 'Я должен' : 'Мне должны'} />

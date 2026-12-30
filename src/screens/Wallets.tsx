@@ -1,8 +1,11 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { walletBalances, type Data } from '../engine';
-import { Money, Segmented, TopBar, Missing } from '../ui/components';
+import { Money, Segmented, TopBar, Missing, useToast } from '../ui/components';
 import { IconPlus, IconChevron } from '../ui/icons';
+import { useWide } from '../ui/Sidebar';
+import { lookups, txView } from '../lib/txview';
+import { fmtDate } from '../lib/dates';
 import { useData } from '../ui/useData';
 import { db } from '../db/db';
 import { saveSettings, takeSnapshot } from '../db/repo';
@@ -45,12 +48,12 @@ export default function Wallets() {
           <section key={title} className="list">
             <div className="section-title">{title}</div>
             {ws.map((w) => (
-              <Link key={w.id} className="row" to={`/wallets/${w.id}`}>
+              <NavLink key={w.id} className="row" to={`/wallets/${w.id}`}>
                 <div className="tag">{w.currency === 'USD' ? '$' : KIND[w.kind].slice(0, 2).toUpperCase()}</div>
                 <div className="main"><span className="name">{w.name}</span><span className="sub">{KIND[w.kind]} · {STRUCT_LABEL[w.structure].split(' ')[0].toLowerCase()}{w.liquid ? ' · ликвидный' : ''}</span></div>
                 <span className="amt"><Money v={bal.get(w.id!) ?? 0} cur={w.currency} /></span>
                 <IconChevron className="chev" />
-              </Link>
+              </NavLink>
             ))}
           </section>
         ))}
@@ -84,6 +87,9 @@ export function WalletForm() {
 
 function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
   const nav = useNavigate();
+  const [toast, showToast] = useToast();
+  // на компьютере счёт открыт рядом со списком: сверху остаток и операции, после сохранения остаёмся здесь
+  const desk = useWide() && !!existing;
   const [name, setName] = useState(existing?.name ?? '');
   const [kind, setKind] = useState<Wallet['kind']>(existing?.kind ?? 'cash');
   const [currency, setCurrency] = useState<Currency>(existing?.currency ?? 'KGS');
@@ -96,7 +102,7 @@ function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
   const [actualStr, setActualStr] = useState('');
   const actual = actualStr.trim() ? parseAmountInput(actualStr.replace('-', '')) : null;
   const diff = actual != null ? actual - balance : null;
-  const lastOps = existing ? d.txs.filter((t) => t.walletId === existing.id || t.toWalletId === existing.id).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).slice(0, 1) : [];
+  const lastOps = existing ? d.txs.filter((t) => t.walletId === existing.id || t.toWalletId === existing.id).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).slice(0, desk ? 10 : 1) : [];
   async function reconcile() {
     if (!existing || diff == null || diff === 0) return;
     await db.wallets.update(existing.id!, { opening: existing.opening + diff });
@@ -104,6 +110,7 @@ function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
     setOpening(fmtNum(existing.opening + diff).replace(/ /g, ' '));
     setActualStr('');
   }
+  const l = lookups(d);
   const o = opening.trim() ? parseAmountInput(opening.replace('-', '')) : 0;
   const valid = name.trim() && o != null;
   const missing = !name.trim() ? 'Введите название счёта' : o == null ? 'Сумма не распознана — пишите цифрами, например 15000' : null;
@@ -115,20 +122,44 @@ function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
     if (existing) await db.wallets.update(existing.id!, data);
     else await db.wallets.add({ ...data, createdAt: new Date().toISOString() } as Wallet);
     await takeSnapshot();
-    nav(-1);
+    if (desk) showToast('Сохранено'); else nav(-1);
   }
   async function remove() {
     if (!existing) return;
-    if (used) { await db.wallets.update(existing.id!, { archived: !existing.archived }); nav(-1); return; }
+    if (used) { await db.wallets.update(existing.id!, { archived: !existing.archived }); if (!desk) nav(-1); return; }
     if (!confirm('Удалить счёт?')) return;
     await db.wallets.delete(existing.id!);
-    nav(-1);
+    if (desk) nav('/wallets'); else nav(-1);
   }
 
   return (
     <div className="screen">
-      <TopBar title={existing ? 'Счёт' : 'Новый счёт'} back eye={false} />
+      <TopBar title={desk ? existing!.name : existing ? 'Счёт' : 'Новый счёт'} back={!desk} eye={false} />
       <main className="content">
+        {desk && (
+          <>
+            <div><span className="label">Остаток</span><div className="display"><Money v={balance} cur={existing!.currency} /></div></div>
+            <section className="list">
+              <div className="section-title">Последние операции</div>
+              {lastOps.map((t) => {
+                const v = txView(t, l);
+                // деньги пришли на этот счёт переводом с другого
+                const inc = t.type === 'transfer' && t.toWalletId === existing!.id;
+                const amt = inc ? t.toAmount ?? t.amount : t.amount;
+                const plus = inc || v.sign > 0;
+                return (
+                  <Link key={t.id} className="row" to={`/tx/${t.id}`}>
+                    <div className="tag">{v.tag}</div>
+                    <div className="main"><span className="name">{v.title}</span><span className="sub">{fmtDate(t.date)}</span></div>
+                    <span className={`amt ${plus ? 'pos' : ''}`}><Money v={plus ? amt : -amt} cur={existing!.currency} sign={plus} /></span>
+                  </Link>
+                );
+              })}
+              {lastOps.length === 0 && <p className="muted">Операций по счёту ещё нет.</p>}
+            </section>
+            <div className="title" style={{ fontSize: 18 }}>Настройки счёта</div>
+          </>
+        )}
         <label className="field"><span>Название</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Наличные" /></label>
         <Segmented<Wallet['kind']> value={kind} onChange={setKind} label="Вид" options={[{ value: 'cash', label: 'Наличные' }, { value: 'card', label: 'Карта' }, { value: 'account', label: 'Счёт' }]} />
         {used ? <p className="caption" style={{ margin: 0 }}>Валюта: {currency === 'KGS' ? 'сом' : 'доллар'}. По счёту уже есть операции, поэтому валюту не поменять — для другой валюты создайте отдельный счёт.</p>
@@ -174,6 +205,7 @@ function WalletFormBody({ d, existing }: { d: Data; existing?: Wallet }) {
         {existing && <button className="btn danger small" onClick={remove}>{used ? (existing.archived ? 'Вернуть из скрытых' : 'Скрыть счёт') : 'Удалить счёт'}</button>}
       </main>
       <div className="bottom-actions"><Missing text={missing} /><button className="btn" disabled={!valid} onClick={save}>Сохранить</button></div>
+      {toast}
     </div>
   );
 }
