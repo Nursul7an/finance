@@ -13,6 +13,7 @@ import { lastTxCreated, saveSettings } from '../db/repo';
 import { db } from '../db/db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Data } from '../engine';
+import { useWide } from '../ui/Sidebar';
 import { SyncBanner } from '../ui/SyncBanner';
 import { UpdateBanner } from '../ui/UpdateCard';
 import { PartsBar, PartRows } from './Capital';
@@ -25,11 +26,12 @@ export default function Home() {
 }
 
 function Header() {
+  const wide = useWide();
   return (
     <header className="topbar">
-      <h1>Finance</h1>
+      <h1>{wide ? 'Капитал' : 'Finance'}</h1>
       <div className="actions">
-        <Link className="icon-btn" to="/settings" aria-label="Настройки"><IconGear /></Link>
+        {!wide && <Link className="icon-btn" to="/settings" aria-label="Настройки"><IconGear /></Link>}
         <EyeButton />
       </div>
     </header>
@@ -38,10 +40,11 @@ function Header() {
 
 function HomeReady({ d }: { d: Data }) {
   const { toggle } = usePrivacy();
+  const wide = useWide();
   const today = isoDate();
   const s = useMemo(() => summarize(d, today), [d, today]);
   const l = useMemo(() => lookups(d), [d]);
-  const recent = useMemo(() => [...d.txs].sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).slice(0, 3), [d.txs]);
+  const recent = useMemo(() => [...d.txs].sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).slice(0, wide ? 10 : 3), [d.txs, wide]);
   const zk = useMemo(() => zakat(d, today), [d, today]);
   const tip = useDailyAlert(d);
   const review = useLiveQuery(() => db.reviews.orderBy('month').last(), []);
@@ -53,12 +56,13 @@ function HomeReady({ d }: { d: Data }) {
   const growthLabel = !growth.need && growth.value.days >= 360 ? 'за год' : !growth.need ? `за ${growth.value.days} дн.` : '';
 
   return (
-    <div className="screen with-tabs" style={{ position: 'relative' }}>
+    <div className="screen with-tabs wide" style={{ position: 'relative' }}>
       <Mountains />
       <Header />
-      <main className="content" style={{ position: 'relative' }}>
+      <main className="content dash" style={{ position: 'relative' }}>
         <UpdateBanner />
         <SyncBanner />
+        <div className="col">
         <button onClick={toggle} style={{ textAlign: 'left', background: 'none', border: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span className="label">Чистый капитал</span>
           <span className="hero"><Money v={s.capital.net} bare /> <span className="cur">сом</span></span>
@@ -102,7 +106,7 @@ function HomeReady({ d }: { d: Data }) {
         <section className="list">
           <div className="section-title" style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span>Последние операции</span>
-            {d.txs.length > 3 && <Link to="/operations" style={{ fontSize: 13, textDecoration: 'none' }}>Все</Link>}
+            {d.txs.length > recent.length && <Link to="/operations" style={{ fontSize: 13, textDecoration: 'none' }}>Все</Link>}
           </div>
           {recent.length === 0 && <p className="muted" style={{ margin: '8px 0' }}>Пока нет операций. Нажмите «+», чтобы внести первую.</p>}
           {recent.map((t) => {
@@ -116,7 +120,9 @@ function HomeReady({ d }: { d: Data }) {
             );
           })}
         </section>
+        </div>
 
+        <div className="col">
         {tip ? (
           <div className={`note ${tip.kind === 'alert' ? 'warn' : ''}`}>
             <IconSpark size={20} style={{ color: tip.kind === 'alert' ? 'var(--accent)' : 'var(--positive)', flex: 'none', marginTop: 1 }} />
@@ -164,6 +170,7 @@ function HomeReady({ d }: { d: Data }) {
           <PartRows parts={capitalParts(s.capital)} compact />
           {s.capital.liabilities > 0 && <div className="kv" style={{ minHeight: 40 }}><span className="k" style={{ paddingLeft: 20 }}>Долги</span><span className="v"><Money v={-s.capital.liabilities} bare /><span className="caption" style={{ minWidth: 34 }} /></span></div>}
         </Link>
+        </div>
       </main>
       <TabBar />
     </div>

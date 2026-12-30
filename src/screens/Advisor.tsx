@@ -124,7 +124,7 @@ export default function Advisor() {
         )}
         <div ref={endRef} />
       </main>
-      <form className="composer" style={{ position: 'fixed', left: '50%', transform: 'translateX(-50%)', width: '100%', maxWidth: 430 }}
+      <form className="composer"
         onSubmit={(e) => { e.preventDefault(); send(input); }}>
         <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Спросите о деньгах…" aria-label="Вопрос Финансисту" enterKeyHint="send" />
         <button type="submit" aria-label="Отправить" disabled={!input.trim()}><IconSend /></button>

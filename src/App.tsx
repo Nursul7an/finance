@@ -15,6 +15,7 @@ import ZakatScreen from './screens/Zakat';
 import Settings, { SadaqaScreen } from './screens/Settings';
 import CapitalScreen from './screens/Capital';
 import SyncScreen from './screens/Sync';
+import { Sidebar } from './ui/Sidebar';
 import { ErrorBar } from './ui/ErrorBar';
 import { processQueue } from './lib/queue';
 
@@ -37,6 +38,7 @@ export default function App() {
   return (
     <PrivacyProvider>
       <HashRouter>
+        <Sidebar />
         <ErrorBar />
         <ScrollTop />
         <Routes>

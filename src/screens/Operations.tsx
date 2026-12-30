@@ -7,7 +7,9 @@ import { EyeButton, Money, Skeleton, TabBar } from '../ui/components';
 import { IconCloudOff, IconSearch, IconClose, IconChevron } from '../ui/icons';
 import { useData, useOnline } from '../ui/useData';
 import { lookups, txView } from '../lib/txview';
-import { fmtDayHeader, isoDate, monthKey, monthShort } from '../lib/dates';
+import { fmtDayHeader, isoDate, monthKey, monthName, monthShort } from '../lib/dates';
+import { useWide } from '../ui/Sidebar';
+import { OperationsTable } from './OperationsTable';
 import { db } from '../db/db';
 import type { Transaction } from '../db/types';
 
@@ -22,7 +24,11 @@ export default function Operations() {
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
   const [limit, setLimit] = useState(PAGE);
-  const month = monthKey();
+  const wide = useWide();
+  // дополнительные фильтры — только на компьютере
+  const [fMonth, setFMonth] = useState(''), [fType, setFType] = useState(''), [fWallet, setFWallet] = useState('');
+  const pMonth = wide ? fMonth : '', pType = wide ? fType : '', pWallet = wide ? Number(fWallet) : 0;
+  const month = pMonth || monthKey();
 
   const l = useMemo(() => (d ? lookups(d) : null), [d]);
   const list = useMemo(() => {
@@ -30,13 +36,15 @@ export default function Operations() {
     const needle = q.trim().toLowerCase();
     return d.txs
       .filter((t) => filter === 'all' || t.scope === filter || (filter === 'business' && t.type === 'transfer' && isBizTransfer(t, l)))
+      .filter((t) => (!pMonth || t.date.startsWith(pMonth)) && (!pWallet || t.walletId === pWallet || t.toWalletId === pWallet)
+        && (!pType || (pType === 'debt' ? t.type.startsWith('debt') : pType === 'asset' ? t.type.startsWith('asset') : t.type === pType)))
       .filter((t) => {
         if (!needle) return true;
         const v = txView(t, l);
         return `${v.title} ${v.sub} ${t.note ?? ''}`.toLowerCase().includes(needle) || String(Math.round(t.amount / 100)).includes(needle);
       })
       .sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
-  }, [d, l, filter, q]);
+  }, [d, l, filter, q, pMonth, pType, pWallet]);
 
   const totals = useMemo(() => {
     if (!d) return null;
@@ -73,19 +81,21 @@ export default function Operations() {
     return g;
   }, [list, limit]);
 
+  const months = useMemo(() => [...new Set((d?.txs ?? []).map((t) => t.date.slice(0, 7)))].sort().reverse(), [d]);
   const today = isoDate();
   return (
-    <div className="screen with-tabs">
+    <div className="screen with-tabs wide">
       <header className="topbar">
-        {searching ? (
+        {searching && !wide ? (
           <input autoFocus className="input" style={{ minHeight: 44 }} placeholder="Поиск операций" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Поиск" />
         ) : <h1>Операции</h1>}
         <div className="actions">
-          <button className="icon-btn" aria-label={searching ? 'Закрыть поиск' : 'Поиск'} onClick={() => { setSearching(!searching); setQ(''); }}>{searching ? <IconClose /> : <IconSearch />}</button>
+          {!wide && <button className="icon-btn" aria-label={searching ? 'Закрыть поиск' : 'Поиск'} onClick={() => { setSearching(!searching); setQ(''); }}>{searching ? <IconClose /> : <IconSearch />}</button>}
           <EyeButton />
         </div>
       </header>
-      <main className="content">
+      <main className="content ops-page">
+        <div className="ops-top">
         <div className="chips" role="group" aria-label="Фильтр">
           {([['all', 'Все'], ['personal', 'Личное'], ['business', 'Бизнес']] as const).map(([k, label]) => (
             <button key={k} className="chip" style={{ minHeight: 44, padding: '0 18px' }} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label}</button>
@@ -123,6 +133,25 @@ export default function Operations() {
             <div className="tile"><span className="k">Отложено</span><span className="v acc"><Money v={totals.saved} bare /></span></div>
           </section>
         ) : <div className="tiles">{[0, 1, 2].map((i) => <div className="tile" key={i}><Skeleton w="60%" h={10} /><Skeleton w="70%" h={18} /></div>)}</div>}
+        </div>
+
+        {wide && d && (
+          <div className="ops-filters">
+            <input className="input" type="search" placeholder="Поиск: название, заметка, сумма" aria-label="Поиск" value={q} onChange={(e) => setQ(e.target.value)} />
+            <select className="input" aria-label="Период" value={fMonth} onChange={(e) => setFMonth(e.target.value)}>
+              <option value="">Всё время</option>
+              {months.map((m) => <option key={m} value={m}>{monthName(m)} {m.slice(0, 4)}</option>)}
+            </select>
+            <select className="input" aria-label="Вид операции" value={fType} onChange={(e) => setFType(e.target.value)}>
+              <option value="">Все виды</option><option value="expense">Расходы</option><option value="income">Доходы</option><option value="transfer">Переводы</option><option value="debt">Долги</option><option value="asset">Активы</option>
+            </select>
+            <select className="input" aria-label="Счёт" value={fWallet} onChange={(e) => setFWallet(e.target.value)}>
+              <option value="">Все счета</option>
+              {d.wallets.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+            {(q || fMonth || fType || fWallet) && <button className="link" onClick={() => { setQ(''); setFMonth(''); setFType(''); setFWallet(''); }}>Сбросить</button>}
+          </div>
+        )}
 
         {queue && queue.length > 0 && (
           <section className="list">
@@ -141,10 +170,11 @@ export default function Operations() {
         )}
 
         {d && l && list.length === 0 && (
-          <p className="muted">{q ? 'Ничего не найдено.' : 'Операций пока нет. Нажмите «+», чтобы внести первую.'}</p>
+          <p className="muted">{q || pMonth || pType || pWallet ? 'Ничего не найдено.' : 'Операций пока нет. Нажмите «+», чтобы внести первую.'}</p>
         )}
 
-        {l && groups.map((g) => (
+        {wide && d && l && list.length > 0 && <OperationsTable list={list} l={l} rate={d.settings.rate} limit={limit} />}
+        {!wide && l && groups.map((g) => (
           <section key={g.date} className="list">
             <div className="section-title">{fmtDayHeader(g.date, today)}</div>
             {g.items.map((t) => {

@@ -24,3 +24,6 @@ export const IconGear = ({ size, ...p }: P) => <svg {...base(size)} {...p}><circ
 export const IconInfo = ({ size, ...p }: P) => <svg {...base(size)} {...p}><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>;
 export const IconCloudOff = ({ size, ...p }: P) => <svg {...base(size)} {...p}><path d="M3 3l18 18M8 7.5A5.5 5.5 0 0 1 17.5 10H18a4 4 0 0 1 2 7.5M16 19H7a4 4 0 0 1-1.6-7.7" /></svg>;
 export const IconCheck = ({ size = 18, ...p }: P) => <svg {...base(size)} strokeWidth={2.4} {...p}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>;
+export const IconCard = ({ size, ...p }: P) => <svg {...base(size)} {...p}><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10.5h18M7 15h4" /></svg>;
+export const IconDebt = ({ size, ...p }: P) => <svg {...base(size)} {...p}><path d="M4 9h15l-4-4M20 15H5l4 4" /></svg>;
+export const IconHand = ({ size, ...p }: P) => <svg {...base(size)} {...p}><path d="M12 20s-7.5-4.4-7.5-10A4.2 4.2 0 0 1 12 7.4 4.2 4.2 0 0 1 19.5 10c0 5.6-7.5 10-7.5 10z" /></svg>;
